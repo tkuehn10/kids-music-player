@@ -1,0 +1,3 @@
+# gpiozero, lgpio, Pillow, spidev and numpy come from apt (venv uses --system-site-packages)
+st7789>=1.0
+websockets>=13

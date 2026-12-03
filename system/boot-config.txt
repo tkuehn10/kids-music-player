@@ -1,0 +1,8 @@
+# >>> kidplayer (managed by scripts/install.sh - edit the copy in the repo)
+dtparam=spi=on
+# Don't let SPI claim MISO (GPIO9): Pirate Audio uses it as the display D/C line
+dtoverlay=spi0-2cs,no_miso
+dtoverlay=hifiberry-dac
+# Pirate Audio DAC/amp enable
+gpio=25=op,dh
+# <<< kidplayer

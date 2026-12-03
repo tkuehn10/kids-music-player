@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+kidplayer-venv/
+# Real per-unit settings hold the Soloist API key
+*.env
+!*.env.example
+ansible/inventory.ini

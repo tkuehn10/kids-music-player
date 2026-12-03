@@ -1,0 +1,16 @@
+[Unit]
+Description=Spotify Soloist (Spotify Connect receiver)
+Wants=pipewire.service pipewire-pulse.service wireplumber.service
+After=pipewire.service pipewire-pulse.service wireplumber.service
+
+[Service]
+EnvironmentFile=/etc/kidplayer/env
+ExecStart=/usr/local/bin/soloist --device-name ${DEVICE_NAME} --api-key ${SOLOIST_API_KEY} --ws ${SOLOIST_WS}
+Restart=on-failure
+RestartSec=5
+# Exit code 10 = Soloist build expired. Don't crash-loop; scripts/update-soloist.sh
+# (run by every deploy) installs a fresh build.
+RestartPreventExitStatus=10
+
+[Install]
+WantedBy=default.target

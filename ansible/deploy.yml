@@ -1,0 +1,40 @@
+# Deploy whatever is checked out on this laptop to the players.
+#   cd ansible
+#   ansible-playbook deploy.yml                 # both units
+#   ansible-playbook deploy.yml --limit kid1    # just one
+# Code is pushed with rsync, so the Pis need no GitHub credentials.
+- name: Deploy kids music player
+  hosts: players
+  vars:
+    repo_dir: "/home/{{ ansible_user }}/kids-music-player"
+
+  tasks:
+    - name: Ensure rsync is installed
+      become: true
+      ansible.builtin.apt:
+        name: rsync
+        state: present
+
+    - name: Sync code from this checkout
+      ansible.posix.synchronize:
+        src: "{{ playbook_dir }}/../"
+        dest: "{{ repo_dir }}/"
+        delete: true
+        rsync_opts:
+          - "--exclude=.git"
+          - "--exclude=__pycache__"
+          - "--exclude=ansible/inventory.ini"
+
+    - name: Run install script
+      ansible.builtin.command: "{{ repo_dir }}/scripts/install.sh"
+      register: install
+      changed_when: true
+
+    - name: Show install output
+      ansible.builtin.debug:
+        var: install.stdout_lines
+
+    - name: Reboot if the boot config changed
+      become: true
+      ansible.builtin.reboot:
+      when: "'REBOOT_REQUIRED' in install.stdout"

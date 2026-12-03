@@ -1,0 +1,92 @@
+# Kids music player
+
+A small Spotify Connect player for a kid: Raspberry Pi 3A+, Pimoroni Pirate Audio 3W
+(screen, four buttons, stereo speaker amp) and a rotary encoder for volume.
+Audio comes from [Spotify Soloist](https://developer.spotify.com/documentation/soloist),
+Spotify's official Connect receiver for Linux. This repo adds the on-device UI and
+the setup that turns a fresh SD card into a working player.
+
+## Layout
+
+```
+app/kidplayer/      UI service: Soloist WebSocket client, screen, buttons, knob
+tools/hwtest.py     hardware smoke test (screen, buttons, encoder)
+system/             boot config block, systemd user units, env file template
+scripts/install.sh  idempotent unit setup - run on the Pi, re-run any time
+scripts/update-soloist.sh   fetch the latest Soloist build (builds expire after 90 days)
+scripts/pair.sh     lock a unit to one Spotify account
+ansible/            deploy this checkout to every unit with one command
+```
+
+## Hardware
+
+| Function | BCM GPIO |
+|---|---|
+| I2S audio (DAC/amp) | 18, 19, 21 (20 also claimed by I2S) |
+| DAC enable | 25 |
+| Display SPI | 10 (MOSI), 11 (SCLK), 7 (CE1), 9 (D/C), 13 (backlight) |
+| Buttons A / B / X / Y | 5 / 6 / 16 / **24** |
+| Encoder A / B / switch | 17 / 27 / 22, common to GND |
+
+Button Y is on 24, not 20 as some retailer listings say: 20 belongs to I2S.
+
+## Controls
+
+| Input | Action |
+|---|---|
+| A, or press the knob | Play / pause |
+| B | Next track |
+| X | Previous track |
+| Y | Next playlist from `PLAYLISTS` |
+| Knob | Volume, capped at `MAX_VOLUME` (phones are clamped to the cap too) |
+
+## Set up a new unit
+
+1. Flash **Raspberry Pi OS Lite (64-bit)** with Raspberry Pi Imager. Set the hostname
+   (e.g. `rpi-music-2`), user `pi`, Wi-Fi and SSH.
+2. Add the unit to `ansible/inventory.ini` (copy `inventory.example.ini`) and deploy:
+   ```
+   cd ansible && ansible-playbook deploy.yml --limit kid2
+   ```
+   The first run reboots the Pi to apply the boot config and creates `/etc/kidplayer/env`.
+3. On the Pi, fill in `/etc/kidplayer/env`: `DEVICE_NAME`, the kid's `SOLOIST_API_KEY`
+   and `PLAYLISTS`. Each kid generates their own key from Spotify for Developers.
+4. Pair it to the kid's account: `~/kids-music-player/scripts/pair.sh`, then pick the
+   device in Spotify on the kid's phone.
+5. Deploy again (or run `scripts/install.sh` on the Pi) to start the services.
+
+Without Ansible, the same thing by hand: copy the repo to `~/kids-music-player` on the Pi
+and run `scripts/install.sh`.
+
+## Updating
+
+```
+git pull                      # or check out a release tag
+cd ansible
+ansible-playbook deploy.yml --limit kid1   # try it on one unit
+ansible-playbook deploy.yml                # then both
+```
+
+Every deploy also refreshes Soloist, so builds never reach their expiry. If a unit
+sits undeployed for 90 days, Soloist exits with code 10 and systemd leaves it stopped
+until the next deploy.
+
+## On the Pi
+
+```
+systemctl --user status soloist kidplayer-ui
+journalctl --user -u kidplayer-ui -f
+systemctl --user stop kidplayer-ui && ~/kidplayer-venv/bin/python ~/kids-music-player/tools/hwtest.py
+```
+
+## Troubleshooting notes
+
+- **`ValueError: (22, 'Invalid argument')` from st7789:** pass pin *names*
+  (`dc="GPIO9"`), not ints. Bare ints can land on the Pi 3's 8-line
+  `raspberrypi-exp-gpio` chip.
+- **GPIO9 shows `consumer="kernel"`:** SPI has claimed MISO. `dtoverlay=spi0-2cs,no_miso`
+  (in `system/boot-config.txt`) frees it.
+- **Buttons do nothing:** gpiozero closes a `Button` that isn't referenced; keep them in
+  a list.
+- **librespot / raspotify `error audio key`:** Spotify blocks newer accounts there. That's
+  why this uses Soloist.

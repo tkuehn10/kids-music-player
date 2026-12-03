@@ -1,0 +1,110 @@
+"""Pirate Audio 240x240 ST7789 screen: now-playing view."""
+
+import io
+import logging
+import urllib.request
+
+from PIL import Image, ImageDraw, ImageFont
+
+from .soloist import TrackInfo
+
+log = logging.getLogger(__name__)
+
+W = H = 240
+ART = 150
+BG = (16, 24, 48)
+PANEL = (40, 52, 90)
+TEXT = (255, 255, 255)
+SUBTEXT = (170, 185, 220)
+ACCENT = (80, 200, 140)
+WARN = (240, 170, 60)
+
+_FONT_DIR = "/usr/share/fonts/truetype/dejavu/"
+
+
+def _font(bold: bool, size: int):
+    name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
+    try:
+        return ImageFont.truetype(_FONT_DIR + name, size)
+    except OSError:
+        return ImageFont.load_default(size)
+
+
+def fetch_art(url: str) -> Image.Image | None:
+    """Blocking download; call via asyncio.to_thread."""
+    try:
+        with urllib.request.urlopen(url, timeout=5) as r:
+            img = Image.open(io.BytesIO(r.read())).convert("RGB")
+        return img.resize((ART, ART), Image.LANCZOS)
+    except Exception as e:  # noqa: BLE001 - art is cosmetic, never fatal
+        log.warning("album art %s: %s", url, e)
+        return None
+
+
+class Display:
+    def __init__(self):
+        from st7789 import ST7789  # imported here so the module loads off-Pi
+
+        # Pin *names*, not ints: bare ints can resolve to the 8-line
+        # raspberrypi-exp-gpio chip on a Pi 3 and fail with EINVAL.
+        self._disp = ST7789(
+            port=0, cs=1, dc="GPIO9", backlight="GPIO13",
+            rotation=90, spi_speed_hz=80_000_000,
+        )
+        self.f_title = _font(True, 21)
+        self.f_sub = _font(False, 17)
+        self.f_big = _font(True, 26)
+
+    @staticmethod
+    def _fit(d: ImageDraw.ImageDraw, text: str, font, width: int) -> str:
+        if d.textlength(text, font=font) <= width:
+            return text
+        while text and d.textlength(text + "…", font=font) > width:
+            text = text[:-1]
+        return text.rstrip() + "…"
+
+    def render(self, state: dict, info: TrackInfo | None, art, volume_overlay: int | None,
+               max_volume: int, hint: str = "") -> None:
+        img = Image.new("RGB", (W, H), BG)
+        d = ImageDraw.Draw(img)
+        mid = W // 2
+
+        if not state.get("connected"):
+            d.multiline_text((mid, 110), "Starting…", font=self.f_big, fill=TEXT, anchor="mm")
+        elif not state.get("logged_in"):
+            d.multiline_text((mid, 95), "Hello!", font=self.f_big, fill=TEXT, anchor="mm")
+            d.multiline_text((mid, 150), "Pick this speaker\nin Spotify", font=self.f_sub,
+                             fill=SUBTEXT, anchor="mm", align="center")
+        elif info is None or state.get("status") == "idle":
+            d.multiline_text((mid, 100), "Ready", font=self.f_big, fill=TEXT, anchor="mm")
+            if hint:
+                d.multiline_text((mid, 150), hint, font=self.f_sub, fill=SUBTEXT,
+                                 anchor="mm", align="center")
+        else:
+            x0, y0 = (W - ART) // 2, 6
+            if art is not None:
+                img.paste(art, (x0, y0))
+            else:
+                d.rounded_rectangle((x0, y0, x0 + ART, y0 + ART), radius=14, fill=PANEL)
+                d.text((mid, y0 + ART // 2), "♪", font=self.f_big, fill=SUBTEXT, anchor="mm")
+            if state.get("status") == "paused":
+                cx, cy = mid, y0 + ART // 2
+                d.rounded_rectangle((cx - 30, cy - 30, cx + 30, cy + 30), radius=10, fill=(0, 0, 0))
+                d.rectangle((cx - 15, cy - 18, cx - 5, cy + 18), fill=TEXT)
+                d.rectangle((cx + 5, cy - 18, cx + 15, cy + 18), fill=TEXT)
+            d.text((mid, 176), self._fit(d, info.name, self.f_title, 228),
+                   font=self.f_title, fill=TEXT, anchor="mm")
+            d.text((mid, 202), self._fit(d, info.artists, self.f_sub, 228),
+                   font=self.f_sub, fill=SUBTEXT, anchor="mm")
+
+        if volume_overlay is not None:
+            x1, x2, y1, y2 = 20, 220, 223, 235
+            d.rounded_rectangle((x1, y1, x2, y2), radius=6, fill=PANEL)
+            filled = x1 + int((x2 - x1) * volume_overlay / 100)
+            colour = WARN if volume_overlay >= max_volume else ACCENT
+            if filled > x1 + 4:
+                d.rounded_rectangle((x1, y1, filled, y2), radius=6, fill=colour)
+            cap = x1 + int((x2 - x1) * max_volume / 100)
+            d.line((cap, y1 - 3, cap, y2 + 3), fill=TEXT, width=2)
+
+        self._disp.display(img)
