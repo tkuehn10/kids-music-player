@@ -39,6 +39,21 @@ Button Y is on 24, not 20 as some retailer listings say: 20 belongs to I2S.
 | X | top right | ⏮ | Previous track |
 | Y | bottom right | ☰ | Next playlist from `PLAYLISTS` (hidden if none set) |
 | Knob | | volume bar | Volume, capped at `MAX_VOLUME` (phones are clamped to the cap too) |
+| Hold the knob 5 s | | countdown | Shut down cleanly (`POWER_HOLD_SECS`); let go early to cancel |
+
+## Boot and shutdown screens
+
+| When | Screen | Drawn by |
+|---|---|---|
+| ~10 s after power-on | Starting… | `kidplayer-splash.service` (system unit, runs before user sessions) |
+| UI up, no account | Hello! Pick this speaker in Spotify | `kidplayer-ui` |
+| Shutdown begins | Goodbye! Turning off… Don't unplug yet | splash service stop, or the knob |
+| Restart begins | Restarting… | splash service stop |
+| Fully halted | Goodbye! Safe to unplug | `/usr/lib/systemd/system-shutdown/kidplayer-splash`, after filesystems are read-only |
+
+The screen keeps its last image while the Pi is powered, so "Safe to unplug" stays up
+after the Pi halts. The knob power-off uses a sudoers rule that allows only
+`systemctl poweroff` (`/etc/sudoers.d/kidplayer-poweroff`).
 
 To remap a button, change `actions` in `app/kidplayer/config.py`; the icons follow.
 If an icon sits next to the wrong button, adjust `ICON_POS` in `app/kidplayer/display.py`.

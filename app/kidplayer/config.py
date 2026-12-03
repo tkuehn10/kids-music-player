@@ -17,6 +17,7 @@ class Config:
     enc_a: int
     enc_b: int
     enc_sw: int
+    power_hold_secs: int
     # Pirate Audio 3W buttons (BCM). Y is 24, not 20: 18-21 belong to I2S.
     buttons: dict[str, int] = field(
         default_factory=lambda: {"A": 5, "B": 6, "X": 16, "Y": 24}
@@ -40,4 +41,5 @@ def load() -> Config:
         enc_a=_int("ENC_A", 17),
         enc_b=_int("ENC_B", 27),
         enc_sw=_int("ENC_SW", 22),
+        power_hold_secs=max(2, _int("POWER_HOLD_SECS", 5)),
     )

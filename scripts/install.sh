@@ -56,12 +56,31 @@ fi
 echo "==> Soloist"
 "$REPO_DIR/scripts/update-soloist.sh" --no-restart
 
+echo "==> Boot/shutdown screens and knob power-off"
+render() {  # fill in the @...@ placeholders in a template
+  sed -e "s|@REPO_DIR@|$REPO_DIR|g" -e "s|@VENV@|$VENV|g" -e "s|@USER@|$USER|g" "$1"
+}
+render "$REPO_DIR/system/systemd/kidplayer-splash.service" \
+  | sudo tee /etc/systemd/system/kidplayer-splash.service >/dev/null
+render "$REPO_DIR/system/shutdown-hook.sh" \
+  | sudo install -m 755 -o root -g root /dev/stdin /usr/lib/systemd/system-shutdown/kidplayer-splash
+sudo systemctl daemon-reload
+sudo systemctl enable --quiet kidplayer-splash.service
+# Let the UI (running as $USER) power the Pi off, and nothing else.
+sudoers_tmp="$(mktemp)"
+echo "$USER ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff" > "$sudoers_tmp"
+if sudo visudo -cqf "$sudoers_tmp"; then
+  sudo install -m 440 -o root -g root "$sudoers_tmp" /etc/sudoers.d/kidplayer-poweroff
+else
+  echo "!!  sudoers rule failed validation; knob power-off won't work" >&2
+fi
+rm -f "$sudoers_tmp"
+
 echo "==> Services"
 unit_dir="$HOME/.config/systemd/user"
 mkdir -p "$unit_dir"
 for unit in soloist.service kidplayer-ui.service; do
-  sed -e "s|@REPO_DIR@|$REPO_DIR|g" -e "s|@VENV@|$VENV|g" \
-    "$REPO_DIR/system/systemd/$unit" > "$unit_dir/$unit"
+  render "$REPO_DIR/system/systemd/$unit" > "$unit_dir/$unit"
 done
 sudo loginctl enable-linger "$USER"   # user services run at boot with nobody logged in
 systemctl --user daemon-reload

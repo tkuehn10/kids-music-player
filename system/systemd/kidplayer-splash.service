@@ -1,0 +1,21 @@
+# System-level (not a user unit) so it runs early in boot and late in shutdown.
+# Ordered before user sessions: starts before the UI, and stops after it.
+[Unit]
+Description=Kids music player boot and shutdown screens
+After=local-fs.target systemd-udevd.service
+Before=systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=@USER@
+SupplementaryGroups=gpio spi
+WorkingDirectory=@REPO_DIR@/app
+# Wait (up to 10 s) for the SPI device to appear
+ExecStartPre=/bin/sh -c 'i=0; while [ ! -e /dev/spidev0.1 ] && [ $$i -lt 50 ]; do sleep 0.2; i=$$((i+1)); done'
+ExecStart=@VENV@/bin/python -m kidplayer.splash boot
+ExecStop=@VENV@/bin/python -m kidplayer.splash stop
+TimeoutSec=30
+
+[Install]
+WantedBy=multi-user.target

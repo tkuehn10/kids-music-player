@@ -6,6 +6,7 @@ Controls:
   X               previous track    (top right)
   Y               next playlist     (bottom right), from PLAYLISTS in the env file
   knob            volume, capped at MAX_VOLUME
+  hold knob       shut down cleanly after POWER_HOLD_SECS (countdown on screen)
 Button -> action mapping lives in Config.actions; the screen draws an icon
 beside each button to match.
 """
@@ -34,6 +35,8 @@ class App:
         self.art = None
         self.playlist_idx = -1
         self.volume_overlay_until = 0.0
+        self.banner: str | None = None
+        self.shutting_down = False
         self.loop = asyncio.get_running_loop()
 
     # -- Soloist -> app ------------------------------------------------------
@@ -53,6 +56,22 @@ class App:
         asyncio.create_task(self.handle(event))
 
     async def handle(self, event: str) -> None:
+        if self.shutting_down:
+            return
+        # Power controls work even with no Spotify session.
+        if event.startswith("hold:"):
+            left = self.cfg.power_hold_secs - int(event.split(":")[1])
+            self.banner = f"Keep holding\nto turn off… {left}"
+            self.redraw.set()
+            return
+        if event == "hold_cancel":
+            self.banner = None
+            self.redraw.set()
+            return
+        if event == "power_off":
+            await self.power_off()
+            return
+
         s = self.soloist.state
         if not s["logged_in"]:
             return
@@ -77,6 +96,28 @@ class App:
             self.redraw.set()
             await self.soloist.command("set_volume", volume=new)
 
+    async def power_off(self) -> None:
+        """Pause, say goodbye, and shut the Pi down cleanly.
+
+        install.sh adds a sudoers rule allowing exactly this command without a password.
+        """
+        self.shutting_down = True
+        log.info("power off requested from the knob")
+        if self.soloist.state["status"] == "playing":
+            await self.soloist.command("pause")
+        await asyncio.to_thread(self.display.message, "Goodbye!", "Turning off…\nDon't unplug yet")
+        proc = await asyncio.create_subprocess_exec("sudo", "-n", "/usr/bin/systemctl", "poweroff")
+        if await proc.wait() != 0:
+            log.error("poweroff failed (exit %s) - is the sudoers rule installed?", proc.returncode)
+            self.shutting_down = False
+            self.banner = "Couldn't turn off"
+            self.loop.call_later(3, self._clear_banner)
+            self.redraw.set()
+
+    def _clear_banner(self) -> None:
+        self.banner = None
+        self.redraw.set()
+
     def _show_volume(self) -> None:
         self.volume_overlay_until = self.loop.time() + VOLUME_OVERLAY_SECS
         self.loop.call_later(VOLUME_OVERLAY_SECS + 0.05, self.redraw.set)
@@ -87,6 +128,8 @@ class App:
             await self.redraw.wait()
             await asyncio.sleep(0.05)  # coalesce bursts of events into one frame
             self.redraw.clear()
+            if self.shutting_down:
+                continue  # leave the goodbye screen up
 
             state = self.soloist.state
             info = track_info(state.get("item"))
@@ -101,7 +144,8 @@ class App:
                      if act != "playlist" or self.cfg.playlists}
             try:
                 await asyncio.to_thread(self.display.render, state, info, self.art,
-                                        overlay, self.cfg.max_volume, hint, icons)
+                                        overlay, self.cfg.max_volume, hint, icons,
+                                        self.banner)
             except Exception:  # noqa: BLE001 - keep the UI alive
                 log.exception("render failed")
 

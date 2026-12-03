@@ -89,6 +89,16 @@ class Display:
         self.f_sub = _font(False, 17)
         self.f_big = _font(True, 26)
 
+    def message(self, title: str, subtitle: str = "") -> None:
+        """Full-screen message (boot, shutdown, errors)."""
+        img = Image.new("RGB", (W, H), BG)
+        d = ImageDraw.Draw(img)
+        d.text((W // 2, 100), title, font=self.f_big, fill=TEXT, anchor="mm")
+        if subtitle:
+            d.multiline_text((W // 2, 155), subtitle, font=self.f_sub, fill=SUBTEXT,
+                             anchor="mm", align="center")
+        self._disp.display(img)
+
     @staticmethod
     def _fit(d: ImageDraw.ImageDraw, text: str, font, width: int) -> str:
         if d.textlength(text, font=font) <= width:
@@ -98,7 +108,8 @@ class Display:
         return text.rstrip() + "…"
 
     def render(self, state: dict, info: TrackInfo | None, art, volume_overlay: int | None,
-               max_volume: int, hint: str = "", icons: dict[str, str] | None = None) -> None:
+               max_volume: int, hint: str = "", icons: dict[str, str] | None = None,
+               banner: str | None = None) -> None:
         img = Image.new("RGB", (W, H), BG)
         d = ImageDraw.Draw(img)
         mid = W // 2
@@ -146,5 +157,11 @@ class Display:
                 d.rounded_rectangle((x1, y1, filled, y2), radius=6, fill=colour)
             cap = x1 + int((x2 - x1) * max_volume / 100)
             d.line((cap, y1 - 3, cap, y2 + 3), fill=TEXT, width=2)
+
+        if banner:
+            d.rounded_rectangle((24, 78, 216, 162), radius=14, fill=(0, 0, 0),
+                                outline=WARN, width=3)
+            d.multiline_text((W // 2, 120), banner, font=self.f_sub, fill=TEXT,
+                             anchor="mm", align="center", spacing=6)
 
         self._disp.display(img)
