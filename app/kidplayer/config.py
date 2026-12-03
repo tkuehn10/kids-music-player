@@ -21,6 +21,12 @@ class Config:
     buttons: dict[str, int] = field(
         default_factory=lambda: {"A": 5, "B": 6, "X": 16, "Y": 24}
     )
+    # What each button does. The screen draws the matching icon next to each
+    # button, so remapping a button is a change here only.
+    # Actions: play_pause, next, prev, playlist
+    actions: dict[str, str] = field(
+        default_factory=lambda: {"A": "play_pause", "B": "next", "X": "prev", "Y": "playlist"}
+    )
 
 
 def load() -> Config:

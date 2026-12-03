@@ -19,7 +19,41 @@ SUBTEXT = (170, 185, 220)
 ACCENT = (80, 200, 140)
 WARN = (240, 170, 60)
 
+ICON = (200, 210, 235)
+
+# Icon centres next to each Pirate Audio button, with the screen at rotation=90:
+# A top-left, B bottom-left, X top-right, Y bottom-right.
+ICON_POS = {"A": (11, 18), "B": (11, 222), "X": (229, 18), "Y": (229, 222)}
+
 _FONT_DIR = "/usr/share/fonts/truetype/dejavu/"
+
+
+def _tri(d, x, y, w, h, right=True, fill=ICON):
+    """Filled triangle in the box (x, y, w, h), pointing right or left."""
+    pts = [(x, y), (x, y + h), (x + w, y + h / 2)] if right else \
+          [(x + w, y), (x + w, y + h), (x, y + h / 2)]
+    d.polygon(pts, fill=fill)
+
+
+def draw_icon(d: ImageDraw.ImageDraw, action: str, cx: int, cy: int, playing: bool) -> None:
+    """~16 px icon for a button action, centred on (cx, cy)."""
+    if action == "play_pause":
+        if playing:  # show what the button will do: pause
+            d.rectangle((cx - 6, cy - 7, cx - 2, cy + 7), fill=ICON)
+            d.rectangle((cx + 2, cy - 7, cx + 6, cy + 7), fill=ICON)
+        else:
+            _tri(d, cx - 5, cy - 8, 13, 16)
+    elif action == "next":
+        _tri(d, cx - 8, cy - 6, 7, 12)
+        _tri(d, cx - 1, cy - 6, 7, 12)
+        d.rectangle((cx + 6, cy - 6, cx + 8, cy + 6), fill=ICON)
+    elif action == "prev":
+        d.rectangle((cx - 8, cy - 6, cx - 6, cy + 6), fill=ICON)
+        _tri(d, cx - 6, cy - 6, 7, 12, right=False)
+        _tri(d, cx + 1, cy - 6, 7, 12, right=False)
+    elif action == "playlist":
+        for dy in (-6, 0, 6):
+            d.rectangle((cx - 8, cy + dy - 1, cx + 8, cy + dy + 1), fill=ICON)
 
 
 def _font(bold: bool, size: int):
@@ -64,7 +98,7 @@ class Display:
         return text.rstrip() + "…"
 
     def render(self, state: dict, info: TrackInfo | None, art, volume_overlay: int | None,
-               max_volume: int, hint: str = "") -> None:
+               max_volume: int, hint: str = "", icons: dict[str, str] | None = None) -> None:
         img = Image.new("RGB", (W, H), BG)
         d = ImageDraw.Draw(img)
         mid = W // 2
@@ -97,8 +131,14 @@ class Display:
             d.text((mid, 202), self._fit(d, info.artists, self.f_sub, 228),
                    font=self.f_sub, fill=SUBTEXT, anchor="mm")
 
+        if icons and state.get("logged_in"):
+            playing = state.get("status") == "playing"
+            for button, action in icons.items():
+                if button in ICON_POS:
+                    draw_icon(d, action, *ICON_POS[button], playing)
+
         if volume_overlay is not None:
-            x1, x2, y1, y2 = 20, 220, 223, 235
+            x1, x2, y1, y2 = 30, 210, 216, 228  # clear of the B and Y icons
             d.rounded_rectangle((x1, y1, x2, y2), radius=6, fill=PANEL)
             filled = x1 + int((x2 - x1) * volume_overlay / 100)
             colour = WARN if volume_overlay >= max_volume else ACCENT

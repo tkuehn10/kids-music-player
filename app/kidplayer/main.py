@@ -1,11 +1,13 @@
 """Wire Soloist state -> screen, and buttons/knob -> Soloist commands.
 
 Controls:
-  A / knob press  play / pause
-  B               next track
-  X               previous track
-  Y               next playlist from PLAYLISTS (env file)
+  A / knob press  play / pause      (top left)
+  B               next track        (bottom left)
+  X               previous track    (top right)
+  Y               next playlist     (bottom right), from PLAYLISTS in the env file
   knob            volume, capped at MAX_VOLUME
+Button -> action mapping lives in Config.actions; the screen draws an icon
+beside each button to match.
 """
 
 import asyncio
@@ -54,20 +56,21 @@ class App:
         s = self.soloist.state
         if not s["logged_in"]:
             return
-        if event in ("A", "enc_press"):
+        action = "play_pause" if event == "enc_press" else self.cfg.actions.get(event, event)
+        if action == "play_pause":
             await self.soloist.command("pause" if s["status"] == "playing" else "play")
-        elif event == "B":
+        elif action == "next":
             await self.soloist.command("skip_next")
-        elif event == "X":
+        elif action == "prev":
             await self.soloist.command("skip_prev")
-        elif event == "Y" and self.cfg.playlists:
+        elif action == "playlist" and self.cfg.playlists:
             self.playlist_idx = (self.playlist_idx + 1) % len(self.cfg.playlists)
             if not s["is_active"]:
                 await self.soloist.command("activate")
             await self.soloist.command("play", uri=self.cfg.playlists[self.playlist_idx])
-        elif event in ("vol_up", "vol_down"):
+        elif action in ("vol_up", "vol_down"):
             current = s["volume"] if s["volume"] is not None else self.cfg.max_volume // 2
-            step = self.cfg.volume_step if event == "vol_up" else -self.cfg.volume_step
+            step = self.cfg.volume_step if action == "vol_up" else -self.cfg.volume_step
             new = max(0, min(self.cfg.max_volume, current + step))
             s["volume"] = new  # optimistic; volume_changed confirms
             self._show_volume()
@@ -93,10 +96,12 @@ class App:
                 self.art = await asyncio.to_thread(fetch_art, url) if url else None
 
             overlay = state.get("volume") if self.loop.time() < self.volume_overlay_until else None
-            hint = "Press Y for music" if self.cfg.playlists else ""
+            hint = "Press ☰ for music" if self.cfg.playlists else ""
+            icons = {btn: act for btn, act in self.cfg.actions.items()
+                     if act != "playlist" or self.cfg.playlists}
             try:
                 await asyncio.to_thread(self.display.render, state, info, self.art,
-                                        overlay, self.cfg.max_volume, hint)
+                                        overlay, self.cfg.max_volume, hint, icons)
             except Exception:  # noqa: BLE001 - keep the UI alive
                 log.exception("render failed")
 

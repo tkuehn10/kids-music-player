@@ -32,13 +32,16 @@ Button Y is on 24, not 20 as some retailer listings say: 20 belongs to I2S.
 
 ## Controls
 
-| Input | Action |
-|---|---|
-| A, or press the knob | Play / pause |
-| B | Next track |
-| X | Previous track |
-| Y | Next playlist from `PLAYLISTS` |
-| Knob | Volume, capped at `MAX_VOLUME` (phones are clamped to the cap too) |
+| Input | Position | Icon on screen | Action |
+|---|---|---|---|
+| A, or press the knob | top left | ▶ / ❚❚ | Play / pause |
+| B | bottom left | ⏭ | Next track |
+| X | top right | ⏮ | Previous track |
+| Y | bottom right | ☰ | Next playlist from `PLAYLISTS` (hidden if none set) |
+| Knob | | volume bar | Volume, capped at `MAX_VOLUME` (phones are clamped to the cap too) |
+
+To remap a button, change `actions` in `app/kidplayer/config.py`; the icons follow.
+If an icon sits next to the wrong button, adjust `ICON_POS` in `app/kidplayer/display.py`.
 
 ## Set up a new unit
 
