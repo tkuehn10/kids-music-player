@@ -37,7 +37,7 @@ Button Y is on 24, not 20 as some retailer listings say: 20 belongs to I2S.
 | A | top left | ⏮ | Previous track |
 | B, or press the knob | bottom left | ▶ / ❚❚ | Play / pause |
 | X | top right | ⏭ | Next track |
-| Y | bottom right | ☰ | Next playlist from `PLAYLISTS` (hidden if none set) |
+| Y | bottom right | ☰ | Open the playlist picker (hidden if no playlists set) |
 | Knob | | volume bar | Volume, capped at `MAX_VOLUME` (phones are clamped to the cap too) |
 | Hold the knob 5 s | | countdown | Shut down cleanly (`POWER_HOLD_SECS`); let go early to cancel |
 
@@ -48,6 +48,26 @@ Two settings in `/etc/kidplayer/env`, both applied automatically:
 - `SINK_VOLUME` (default 0.8): the fixed PipeWire output level, set each time the UI
   starts. Change it here rather than with `wpctl`, or it resets on the next restart.
 - `MAX_VOLUME` (default 80): the highest Soloist volume the knob or a phone can reach.
+
+## Playlist picker
+
+Press ☰ to open it. The selected playlist's cover and name fill the screen.
+
+| Input | In the picker |
+|---|---|
+| Turn the knob | Scroll through playlists (wraps around) |
+| Press the knob, or ☰ | Play the selected playlist |
+| A (✕) or any other button | Close without changing anything |
+| Nothing for 15 s | Closes by itself (`PICKER_TIMEOUT_SECS`) |
+
+The playlist that's currently playing has a green outline. Playlists are listed in
+`/etc/kidplayer/playlists.txt`, one Spotify share link or URI per line, optionally
+followed by `| Name`. Any public playlist, album, track or podcast works. Restart the
+UI after editing: `systemctl --user restart kidplayer-ui`.
+
+Names and covers come from, best first: the `| Name` in the file, Spotify's public
+oEmbed endpoint, then what Soloist reports once the playlist has played. They're
+cached in `~/.cache/kidplayer/playlists.json`.
 
 ## Boot and shutdown screens
 
@@ -75,8 +95,9 @@ If an icon sits next to the wrong button, adjust `ICON_POS` in `app/kidplayer/di
    cd ansible && ansible-playbook deploy.yml --limit kid2
    ```
    The first run reboots the Pi to apply the boot config and creates `/etc/kidplayer/env`.
-3. On the Pi, fill in `/etc/kidplayer/env`: `DEVICE_NAME`, the kid's `SOLOIST_API_KEY`
-   and `PLAYLISTS`. Each kid generates their own key from Spotify for Developers.
+3. On the Pi, fill in `/etc/kidplayer/env` (`DEVICE_NAME`, the kid's `SOLOIST_API_KEY`)
+   and add playlists to `/etc/kidplayer/playlists.txt`. Each kid generates their own
+   key from Spotify for Developers.
 4. Pair it to the kid's account: `~/kids-music-player/scripts/pair.sh`, then pick the
    device in Spotify on the kid's phone.
 5. Deploy again (or run `scripts/install.sh` on the Pi) to start the services.

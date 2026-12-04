@@ -4,8 +4,10 @@ Controls:
   A               previous track    (top left)
   B / knob press  play / pause      (bottom left)
   X               next track        (top right)
-  Y               next playlist     (bottom right), from PLAYLISTS in the env file
+  Y               open the playlist picker (bottom right), from /etc/kidplayer/playlists.txt
   knob            volume, capped at MAX_VOLUME
+  In the picker:  knob scrolls, knob press or Y plays, any other button cancels,
+                  and it closes by itself after PICKER_TIMEOUT_SECS
   hold knob       shut down cleanly after POWER_HOLD_SECS (countdown on screen)
 Button -> action mapping lives in Config.actions; the screen draws an icon
 beside each button to match.
@@ -18,6 +20,7 @@ import signal
 from .config import Config, load
 from .controls import Controls
 from .display import Display, fetch_art
+from .playlists import PlaylistStore
 from .soloist import Soloist, track_info
 
 log = logging.getLogger("kidplayer")
@@ -33,7 +36,10 @@ class App:
         self.redraw = asyncio.Event()
         self.art_url: str | None = None
         self.art = None
-        self.playlist_idx = -1
+        self.playlists = PlaylistStore(cfg.playlists)
+        self.picker: int | None = None  # selected index while the picker is open
+        self._picker_timer: asyncio.TimerHandle | None = None
+        self.picker_art: dict[str, object] = {}  # art_url -> Image or None
         self.volume_overlay_until = 0.0
         self.banner: str | None = None
         self.shutting_down = False
@@ -49,6 +55,8 @@ class App:
             asyncio.create_task(self.soloist.command("set_volume", volume=self.cfg.max_volume))
         if event == "volume_changed":
             self._show_volume()
+        if event in ("playback_state", "context_changed"):
+            self.playlists.learn(state.get("context"))
         self.redraw.set()
 
     # -- controls -> Soloist ---------------------------------------------------
@@ -76,17 +84,17 @@ class App:
         if not s["logged_in"]:
             return
         action = "play_pause" if event == "enc_press" else self.cfg.actions.get(event, event)
+        if self.picker is not None:
+            await self.picker_event(event, action)
+            return
         if action == "play_pause":
             await self.soloist.command("pause" if s["status"] == "playing" else "play")
         elif action == "next":
             await self.soloist.command("skip_next")
         elif action == "prev":
             await self.soloist.command("skip_prev")
-        elif action == "playlist" and self.cfg.playlists:
-            self.playlist_idx = (self.playlist_idx + 1) % len(self.cfg.playlists)
-            if not s["is_active"]:
-                await self.soloist.command("activate")
-            await self.soloist.command("play", uri=self.cfg.playlists[self.playlist_idx])
+        elif action == "playlist" and len(self.playlists):
+            self.open_picker()
         elif action in ("vol_up", "vol_down"):
             current = s["volume"] if s["volume"] is not None else self.cfg.max_volume // 2
             step = self.cfg.volume_step if action == "vol_up" else -self.cfg.volume_step
@@ -95,6 +103,52 @@ class App:
             self._show_volume()
             self.redraw.set()
             await self.soloist.command("set_volume", volume=new)
+
+    # -- playlist picker ---------------------------------------------------------
+    def open_picker(self) -> None:
+        current = self.playlists.index_of((self.soloist.state.get("context") or {}).get("uri"))
+        self.picker = current if current is not None else 0
+        self._touch_picker()
+
+    def close_picker(self) -> None:
+        self.picker = None
+        if self._picker_timer:
+            self._picker_timer.cancel()
+            self._picker_timer = None
+        self.redraw.set()
+
+    def _touch_picker(self) -> None:
+        if self._picker_timer:
+            self._picker_timer.cancel()
+        self._picker_timer = self.loop.call_later(self.cfg.picker_timeout_secs, self.close_picker)
+        self.redraw.set()
+
+    async def picker_event(self, event: str, action: str) -> None:
+        if event in ("vol_up", "vol_down"):
+            step = 1 if event == "vol_up" else -1
+            self.picker = (self.picker + step) % len(self.playlists)
+            self._touch_picker()
+        elif event == "enc_press" or action == "playlist":
+            uri = self.playlists.items[self.picker].uri
+            self.close_picker()
+            if not self.soloist.state["is_active"]:
+                await self.soloist.command("activate")
+            await self.soloist.command("play", uri=uri)
+        else:  # any other button
+            self.close_picker()
+
+    def picker_icons(self) -> dict[str, str]:
+        icons = {}
+        for btn, act in self.cfg.actions.items():
+            if act == "playlist":
+                icons[btn] = "select"
+            elif act == "prev":
+                icons[btn] = "cancel"
+        return icons
+
+    async def refresh_playlists(self) -> None:
+        if await asyncio.to_thread(self.playlists.refresh):
+            self.redraw.set()
 
     async def power_off(self) -> None:
         """Pause, say goodbye, and shut the Pi down cleanly.
@@ -131,6 +185,10 @@ class App:
             if self.shutting_down:
                 continue  # leave the goodbye screen up
 
+            if self.picker is not None:
+                await self.render_picker()
+                continue
+
             state = self.soloist.state
             info = track_info(state.get("item"))
             url = info.art_url if info else None
@@ -139,15 +197,33 @@ class App:
                 self.art = await asyncio.to_thread(fetch_art, url) if url else None
 
             overlay = state.get("volume") if self.loop.time() < self.volume_overlay_until else None
-            hint = "Press ☰ for music" if self.cfg.playlists else ""
+            hint = "Press ☰ for music" if len(self.playlists) else ""
             icons = {btn: act for btn, act in self.cfg.actions.items()
-                     if act != "playlist" or self.cfg.playlists}
+                     if act != "playlist" or len(self.playlists)}
             try:
                 await asyncio.to_thread(self.display.render, state, info, self.art,
                                         overlay, self.cfg.max_volume, hint, icons,
                                         self.banner)
             except Exception:  # noqa: BLE001 - keep the UI alive
                 log.exception("render failed")
+
+
+    async def render_picker(self) -> None:
+        idx = self.picker
+        url = self.playlists.items[idx].art_url
+        if url and url not in self.picker_art:
+            self.picker_art[url] = await asyncio.to_thread(fetch_art, url)
+            if self.picker != idx:  # knob moved while we were downloading
+                self.redraw.set()
+                return
+        playing = self.playlists.index_of((self.soloist.state.get("context") or {}).get("uri"))
+        labels = [self.playlists.label(i) for i in range(len(self.playlists))]
+        try:
+            await asyncio.to_thread(self.display.render_picker, labels, idx,
+                                    self.picker_art.get(url) if url else None,
+                                    playing, self.picker_icons())
+        except Exception:  # noqa: BLE001 - keep the UI alive
+            log.exception("picker render failed")
 
 
 async def amain() -> None:
@@ -159,7 +235,8 @@ async def amain() -> None:
         app.loop.add_signal_handler(sig, stop.set)
 
     app.redraw.set()
-    tasks = [asyncio.create_task(app.soloist.run()), asyncio.create_task(app.render_loop())]
+    tasks = [asyncio.create_task(app.soloist.run()), asyncio.create_task(app.render_loop()),
+             asyncio.create_task(app.refresh_playlists())]
     await stop.wait()
     for t in tasks:
         t.cancel()

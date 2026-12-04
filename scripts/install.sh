@@ -50,7 +50,12 @@ echo "==> Per-unit settings"
 if [[ ! -f "$ENV_FILE" ]]; then
   sudo install -d -m 755 /etc/kidplayer
   sudo install -m 600 -o "$USER" -g "$USER" "$REPO_DIR/system/kidplayer.env.example" "$ENV_FILE"
-  echo "    created $ENV_FILE - edit it (DEVICE_NAME, SOLOIST_API_KEY, PLAYLISTS)"
+  echo "    created $ENV_FILE - edit it (DEVICE_NAME, SOLOIST_API_KEY)"
+fi
+if [[ ! -f /etc/kidplayer/playlists.txt ]]; then
+  sudo install -m 644 -o "$USER" -g "$USER" "$REPO_DIR/system/playlists.example.txt" \
+    /etc/kidplayer/playlists.txt
+  echo "    created /etc/kidplayer/playlists.txt - add the kid's playlists"
 fi
 
 echo "==> Soloist"

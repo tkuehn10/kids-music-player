@@ -54,6 +54,11 @@ def draw_icon(d: ImageDraw.ImageDraw, action: str, cx: int, cy: int, playing: bo
     elif action == "playlist":
         for dy in (-6, 0, 6):
             d.rectangle((cx - 8, cy + dy - 1, cx + 8, cy + dy + 1), fill=ICON)
+    elif action == "cancel":
+        d.line((cx - 7, cy - 7, cx + 7, cy + 7), fill=ICON, width=3)
+        d.line((cx - 7, cy + 7, cx + 7, cy - 7), fill=ICON, width=3)
+    elif action == "select":
+        d.line((cx - 8, cy, cx - 3, cy + 6, cx + 8, cy - 7), fill=ACCENT, width=4, joint="curve")
 
 
 def _font(bold: bool, size: int):
@@ -97,6 +102,49 @@ class Display:
         if subtitle:
             d.multiline_text((W // 2, 155), subtitle, font=self.f_sub, fill=SUBTEXT,
                              anchor="mm", align="center")
+        self._disp.display(img)
+
+    def render_picker(self, labels: list[str], idx: int, art, playing_idx: int | None,
+                      icons: dict[str, str]) -> None:
+        """Playlist picker: the selected playlist's cover and name, knob to scroll."""
+        img = Image.new("RGB", (W, H), BG)
+        d = ImageDraw.Draw(img)
+        mid = W // 2
+        d.text((mid, 16), "Choose music", font=self.f_sub, fill=SUBTEXT, anchor="mm")
+
+        x0, y0 = (W - ART) // 2, 32
+        if art is not None:
+            img.paste(art, (x0, y0))
+        else:
+            d.rounded_rectangle((x0, y0, x0 + ART, y0 + ART), radius=14, fill=PANEL)
+            d.text((mid, y0 + ART // 2), "♪", font=self.f_big, fill=SUBTEXT, anchor="mm")
+        if idx == playing_idx:
+            d.rounded_rectangle((x0 - 3, y0 - 3, x0 + ART + 3, y0 + ART + 3),
+                                radius=8, outline=ACCENT, width=3)
+
+        if len(labels) > 1:  # chevrons hint that the knob scrolls
+            cy = y0 + ART // 2
+            d.line((30, cy - 12, 20, cy, 30, cy + 12), fill=ICON, width=4)
+            d.line((210, cy - 12, 220, cy, 210, cy + 12), fill=ICON, width=4)
+
+        d.text((mid, 200), self._fit(d, labels[idx], self.f_title, 228),
+               font=self.f_title, fill=TEXT, anchor="mm")
+
+        n = len(labels)
+        if n <= 9:  # position dots, between the two bottom icons
+            gap = 14
+            start = mid - gap * (n - 1) // 2
+            for i in range(n):
+                r = 4 if i == idx else 2
+                cx = start + i * gap
+                d.ellipse((cx - r, 222 - r, cx + r, 222 + r),
+                          fill=TEXT if i == idx else SUBTEXT)
+        else:
+            d.text((mid, 222), f"{idx + 1} / {n}", font=self.f_sub, fill=SUBTEXT, anchor="mm")
+
+        for button, action in icons.items():
+            if button in ICON_POS:
+                draw_icon(d, action, *ICON_POS[button], False)
         self._disp.display(img)
 
     @staticmethod

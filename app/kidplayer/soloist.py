@@ -28,6 +28,20 @@ def _name(entity: dict | None) -> str:
     return ((entity or {}).get("decorations", {}).get("identity", {}).get("name")) or ""
 
 
+def cover_url(entity: dict | None) -> str | None:
+    """Best-sized cover image URL of a Soloist entity (track, playlist, album...)."""
+    covers = (entity or {}).get("decorations", {}).get("visual_identity", {}).get("cover", [])
+    by_size = {c.get("size"): c.get("url") for c in covers if c.get("url")}
+    return next(
+        (by_size[s] for s in ("default", "large", "small", "xlarge") if s in by_size),
+        covers[0].get("url") if covers else None,
+    )
+
+
+def entity_name(entity: dict | None) -> str:
+    return _name(entity)
+
+
 def track_info(item: dict | None) -> TrackInfo | None:
     """Pull the bits the screen needs out of a Soloist track/episode entity."""
     if not item:
@@ -36,13 +50,7 @@ def track_info(item: dict | None) -> TrackInfo | None:
     artists = ", ".join(
         n for n in (_name(c.get("entity")) for c in deco.get("creators", [])) if n
     )
-    covers = deco.get("visual_identity", {}).get("cover", [])
-    by_size = {c.get("size"): c.get("url") for c in covers if c.get("url")}
-    art = next(
-        (by_size[s] for s in ("default", "large", "small", "xlarge") if s in by_size),
-        covers[0].get("url") if covers else None,
-    )
-    return TrackInfo(item.get("uri", ""), _name(item), artists, art)
+    return TrackInfo(item.get("uri", ""), _name(item), artists, cover_url(item))
 
 
 class Soloist:

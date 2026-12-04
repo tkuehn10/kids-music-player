@@ -1,0 +1,13 @@
+# Playlists for the picker (the ☰ button). install.sh copies this to
+# /etc/kidplayer/playlists.txt; edit that copy on each player.
+#
+# One per line: a Spotify share link (Share > Copy link) or a spotify: URI.
+# Playlists, albums, tracks and podcasts all work.
+# Add "| Name" to choose the name shown on screen. Without it the player looks the
+# name up, and otherwise learns it the first time that playlist plays.
+#
+# Changes take effect after:  systemctl --user restart kidplayer-ui
+#
+# Examples (delete these):
+# https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=0123456789 | Top hits
+# spotify:album:4aawyAB9vmqN3uQ7FjRGTy
