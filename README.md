@@ -41,6 +41,14 @@ Button Y is on 24, not 20 as some retailer listings say: 20 belongs to I2S.
 | Knob | | volume bar | Volume, capped at `MAX_VOLUME` (phones are clamped to the cap too) |
 | Hold the knob 5 s | | countdown | Shut down cleanly (`POWER_HOLD_SECS`); let go early to cancel |
 
+## Volume
+
+Two settings in `/etc/kidplayer/env`, both applied automatically:
+
+- `SINK_VOLUME` (default 0.8): the fixed PipeWire output level, set each time the UI
+  starts. Change it here rather than with `wpctl`, or it resets on the next restart.
+- `MAX_VOLUME` (default 80): the highest Soloist volume the knob or a phone can reach.
+
 ## Boot and shutdown screens
 
 | When | Screen | Drawn by |

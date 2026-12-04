@@ -35,7 +35,7 @@ def load() -> Config:
     playlists = [p.strip() for p in env.get("PLAYLISTS", "").split(",") if p.strip()]
     return Config(
         ws_url="ws://" + env.get("SOLOIST_WS", "127.0.0.1:9090"),
-        max_volume=max(0, min(100, _int("MAX_VOLUME", 70))),
+        max_volume=max(0, min(100, _int("MAX_VOLUME", 80))),
         volume_step=_int("VOLUME_STEP", 4),
         playlists=playlists,
         enc_a=_int("ENC_A", 17),
