@@ -34,9 +34,9 @@ Button Y is on 24, not 20 as some retailer listings say: 20 belongs to I2S.
 
 | Input | Position | Icon on screen | Action |
 |---|---|---|---|
-| A, or press the knob | top left | ▶ / ❚❚ | Play / pause |
-| B | bottom left | ⏭ | Next track |
-| X | top right | ⏮ | Previous track |
+| A | top left | ⏮ | Previous track |
+| B, or press the knob | bottom left | ▶ / ❚❚ | Play / pause |
+| X | top right | ⏭ | Next track |
 | Y | bottom right | ☰ | Next playlist from `PLAYLISTS` (hidden if none set) |
 | Knob | | volume bar | Volume, capped at `MAX_VOLUME` (phones are clamped to the cap too) |
 | Hold the knob 5 s | | countdown | Shut down cleanly (`POWER_HOLD_SECS`); let go early to cancel |

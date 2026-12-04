@@ -1,9 +1,9 @@
 """Wire Soloist state -> screen, and buttons/knob -> Soloist commands.
 
 Controls:
-  A / knob press  play / pause      (top left)
-  B               next track        (bottom left)
-  X               previous track    (top right)
+  A               previous track    (top left)
+  B / knob press  play / pause      (bottom left)
+  X               next track        (top right)
   Y               next playlist     (bottom right), from PLAYLISTS in the env file
   knob            volume, capped at MAX_VOLUME
   hold knob       shut down cleanly after POWER_HOLD_SECS (countdown on screen)

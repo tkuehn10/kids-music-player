@@ -26,7 +26,7 @@ class Config:
     # button, so remapping a button is a change here only.
     # Actions: play_pause, next, prev, playlist
     actions: dict[str, str] = field(
-        default_factory=lambda: {"A": "play_pause", "B": "next", "X": "prev", "Y": "playlist"}
+        default_factory=lambda: {"A": "prev", "B": "play_pause", "X": "next", "Y": "playlist"}
     )
 
 
