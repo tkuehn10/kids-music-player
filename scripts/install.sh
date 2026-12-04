@@ -62,6 +62,7 @@ render() {  # fill in the @...@ placeholders in a template
 }
 render "$REPO_DIR/system/systemd/kidplayer-splash.service" \
   | sudo tee /etc/systemd/system/kidplayer-splash.service >/dev/null
+sudo install -d -m 755 /usr/lib/systemd/system-shutdown  # not created by default
 render "$REPO_DIR/system/shutdown-hook.sh" \
   | sudo install -m 755 -o root -g root /dev/stdin /usr/lib/systemd/system-shutdown/kidplayer-splash
 sudo systemctl daemon-reload
