@@ -2,7 +2,9 @@
 
 Controls:
   A               previous track    (top left)
-  B / knob press  play / pause      (bottom left)
+  B               play / pause      (bottom left)
+  knob press      add the song to Liked Songs, or take it out (needs
+                  scripts/spotify-login.sh; without it the knob press plays/pauses)
   X               next track        (top right)
   Y               open the playlist picker (bottom right), from /etc/kidplayer/playlists.txt
   knob            volume, capped at MAX_VOLUME
@@ -29,6 +31,7 @@ from .controls import Controls
 from .display import Display, fetch_art
 from .playlists import PlaylistStore
 from .soloist import Soloist, track_info
+from .spotify_web import SpotifyWeb
 
 log = logging.getLogger("kidplayer")
 
@@ -55,6 +58,8 @@ class App:
         self.bt_sink: str | None = None  # node.name of the Bluetooth output in use
         self.loop = asyncio.get_running_loop()
         self.btmenu = BluetoothMenu(self)
+        self.web = SpotifyWeb(cfg.spotify_client_id)
+        self.liked: dict[str, bool] = {}  # track uri -> in Liked Songs
 
     # -- Soloist -> app ------------------------------------------------------
     def on_state(self, state: dict, event: str) -> None:
@@ -68,7 +73,20 @@ class App:
             self._show_volume()
         if event in ("playback_state", "context_changed"):
             self.playlists.learn(state.get("context"))
+        if event in ("playback_state", "track_changed"):
+            uri = (state.get("item") or {}).get("uri", "")
+            if uri.startswith("spotify:track:") and uri not in self.liked and self.web.configured:
+                self.liked[uri] = False  # placeholder so we only ask once
+                asyncio.create_task(self._check_liked(uri))
         self.redraw.set()
+
+    async def _check_liked(self, uri: str) -> None:
+        saved = await self.web.is_saved(uri)
+        if saved is None:
+            self.liked.pop(uri, None)  # try again next time it plays
+        else:
+            self.liked[uri] = saved
+            self.redraw.set()
 
     # -- controls -> Soloist ---------------------------------------------------
     def on_control(self, event: str) -> None:
@@ -99,7 +117,10 @@ class App:
             await self.power_off()
             return
 
-        action = "play_pause" if event == "enc_press" else self.cfg.actions.get(event, event)
+        if event == "enc_press":
+            action = "like" if self.web.configured else "play_pause"
+        else:
+            action = self.cfg.actions.get(event, event)
         # Bluetooth works with or without a Spotify session.
         if event == "bt_menu":
             if self.picker is not None:
@@ -121,6 +142,8 @@ class App:
             return
         if action == "play_pause":
             await self.soloist.command("pause" if s["status"] == "playing" else "play")
+        elif action == "like":
+            await self.toggle_like()
         elif action == "next":
             await self.soloist.command("skip_next")
         elif action == "prev":
@@ -160,7 +183,7 @@ class App:
             step = 1 if event == "vol_up" else -1
             self.picker = (self.picker + step) % len(self.playlists)
             self._touch_picker()
-        elif event == "enc_press" or action == "playlist":
+        elif event == "enc_press" or action in ("playlist", "like"):
             uri = self.playlists.items[self.picker].uri
             self.close_picker()
             if not self.soloist.state["is_active"]:
@@ -181,6 +204,24 @@ class App:
     async def refresh_playlists(self) -> None:
         if await asyncio.to_thread(self.playlists.refresh):
             self.redraw.set()
+
+    # -- Liked Songs -------------------------------------------------------------------
+    async def toggle_like(self) -> None:
+        uri = (self.soloist.state.get("item") or {}).get("uri", "")
+        if not uri.startswith("spotify:track:"):
+            self.flash("Only songs can\nbe liked")
+            return
+        want = not self.liked.get(uri, False)
+        self.liked[uri] = want  # show it straight away
+        self.flash("♥ Added to\nLiked Songs" if want else "Removed from\nLiked Songs")
+        if not await self.web.set_saved(uri, want):
+            self.liked[uri] = not want
+            self.flash("Couldn't change\nLiked Songs")
+
+    def flash(self, text: str, secs: float = 2.0) -> None:
+        self.banner = text
+        self.loop.call_later(secs, lambda: self.banner == text and self._clear_banner())
+        self.redraw.set()
 
     # -- audio output -------------------------------------------------------------------
     def cap(self) -> int:
@@ -327,7 +368,8 @@ class App:
             try:
                 await asyncio.to_thread(self.display.render, state, info, self.art,
                                         overlay, self.cap(), hint, icons,
-                                        self.banner, self.bt_sink is not None)
+                                        self.banner, self.bt_sink is not None,
+                                        self.liked.get(info.uri, False) if info else False)
             except Exception:  # noqa: BLE001 - keep the UI alive
                 log.exception("render failed")
 

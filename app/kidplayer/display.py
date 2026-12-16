@@ -73,6 +73,18 @@ def draw_bt(d: ImageDraw.ImageDraw, cx: int, cy: int, h: int, fill=ICON, width: 
            fill=fill, width=width, joint="curve")
 
 
+HEART = (240, 90, 130)
+
+
+def draw_heart(d: ImageDraw.ImageDraw, cx: int, cy: int, s: int, fill=HEART) -> None:
+    """Filled heart about 2*s wide, centred on (cx, cy)."""
+    r = s / 2
+    d.ellipse((cx - s, cy - r - r / 2, cx, cy + r - r / 2), fill=fill)
+    d.ellipse((cx, cy - r - r / 2, cx + s, cy + r - r / 2), fill=fill)
+    d.polygon([(cx - s + 0.6, cy + 0.2 * s - r / 2), (cx + s - 0.6, cy + 0.2 * s - r / 2),
+               (cx, cy + s)], fill=fill)
+
+
 def _font(bold: bool, size: int):
     name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
     try:
@@ -219,7 +231,8 @@ class Display:
 
     def render(self, state: dict, info: TrackInfo | None, art, volume_overlay: int | None,
                max_volume: int, hint: str = "", icons: dict[str, str] | None = None,
-               banner: str | None = None, bluetooth: bool = False) -> None:
+               banner: str | None = None, bluetooth: bool = False,
+               liked: bool = False) -> None:
         img = Image.new("RGB", (W, H), BG)
         d = ImageDraw.Draw(img)
         mid = W // 2
@@ -242,6 +255,10 @@ class Display:
             else:
                 d.rounded_rectangle((x0, y0, x0 + ART, y0 + ART), radius=14, fill=PANEL)
                 d.text((mid, y0 + ART // 2), "♪", font=self.f_big, fill=SUBTEXT, anchor="mm")
+            if liked:  # badge on the cover's bottom-right corner
+                bx, by = x0 + ART - 16, y0 + ART - 16
+                d.ellipse((bx - 15, by - 15, bx + 15, by + 15), fill=(0, 0, 0))
+                draw_heart(d, bx, by - 1, 10)
             if state.get("status") == "paused":
                 cx, cy = mid, y0 + ART // 2
                 d.rounded_rectangle((cx - 30, cy - 30, cx + 30, cy + 30), radius=10, fill=(0, 0, 0))

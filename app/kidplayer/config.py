@@ -42,6 +42,7 @@ class Config:
     sink_volume: float
     bt_max_volume: int
     bt_hold_secs: int
+    spotify_client_id: str
     # Pirate Audio 3W buttons (BCM). Y is 24, not 20: 18-21 belong to I2S.
     buttons: dict[str, int] = field(
         default_factory=lambda: {"A": 5, "B": 6, "X": 16, "Y": 24}
@@ -73,4 +74,5 @@ def load() -> Config:
         sink_volume=float(env.get("SINK_VOLUME", 0.8)),
         bt_max_volume=max(0, min(100, _int("BT_MAX_VOLUME", _int("MAX_VOLUME", 80)))),
         bt_hold_secs=max(1, _int("BT_HOLD_SECS", 2)),
+        spotify_client_id=env.get("SPOTIFY_CLIENT_ID", "").strip(),
     )

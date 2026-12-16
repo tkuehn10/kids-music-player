@@ -35,7 +35,8 @@ Button Y is on 24, not 20 as some retailer listings say: 20 belongs to I2S.
 | Input | Position | Icon on screen | Action |
 |---|---|---|---|
 | A | top left | ⏮ | Previous track |
-| B, or press the knob | bottom left | ▶ / ❚❚ | Play / pause |
+| B | bottom left | ▶ / ❚❚ | Play / pause |
+| Press the knob | | ♥ on the cover | Add to / remove from Liked Songs (play/pause until set up) |
 | X | top right | ⏭ | Next track |
 | Y | bottom right | ☰ | Open the playlist picker (hidden if no playlists set) |
 | Knob | | volume bar | Volume, capped at `MAX_VOLUME` (phones are clamped to the cap too) |
@@ -68,6 +69,28 @@ UI after editing: `systemctl --user restart kidplayer-ui`.
 Names and covers come from, best first: the `| Name` in the file, Spotify's public
 oEmbed endpoint, then what Soloist reports once the playlist has played. They're
 cached in `~/.cache/kidplayer/playlists.json`.
+
+## Liked Songs (knob press)
+
+Press the knob to add the playing song to the kid's Liked Songs, or press again to
+take it out. A ♥ on the cover shows it's liked. Soloist can't do this, so it uses
+Spotify's Web API (`PUT`/`DELETE /me/library`), which needs a one-time setup.
+Until then, the knob press plays/pauses.
+
+1. At developer.spotify.com/dashboard (logged in as you), **Create app**: any name,
+   Redirect URI `http://127.0.0.1:8888/callback`, tick **Web API**. Copy the
+   **Client ID**. One app serves both players.
+2. In the app's **User Management**, add each kid's name and Spotify account email.
+   Development Mode allows up to five users and needs the app owner on Premium.
+3. On each Pi: add `SPOTIFY_CLIENT_ID=<the id>` to `/etc/kidplayer/env`, then run
+   `~/kids-music-player/scripts/spotify-login.sh`. Open the link it prints, log in
+   as **the kid** (the account the player is paired to), agree, then copy the address
+   of the page that fails to load back into the terminal.
+4. `systemctl --user restart kidplayer-ui`
+
+The login is stored in `~/.config/kidplayer/spotify-token.json` (mode 600) and
+refreshes itself. In the playlist picker and the Bluetooth screen the knob press
+still means "select".
 
 ## Bluetooth headphones and speakers
 

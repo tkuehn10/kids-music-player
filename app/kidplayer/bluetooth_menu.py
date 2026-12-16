@@ -96,7 +96,7 @@ class BluetoothMenu:
             if n:
                 self.idx = (self.idx + (1 if event == "vol_up" else -1)) % n
             self.forget_armed = None
-        elif event == "enc_press" or action == "playlist":
+        elif event == "enc_press" or action in ("playlist", "like"):
             await self._select()
         elif action == "next" and self.highlighted_device():
             await self._forget()
