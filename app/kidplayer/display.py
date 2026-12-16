@@ -58,8 +58,19 @@ def draw_icon(d: ImageDraw.ImageDraw, action: str, cx: int, cy: int, playing: bo
     elif action == "cancel":
         d.line((cx - 7, cy - 7, cx + 7, cy + 7), fill=ICON, width=3)
         d.line((cx - 7, cy + 7, cx + 7, cy - 7), fill=ICON, width=3)
+    elif action == "forget":  # bin
+        d.rectangle((cx - 7, cy - 7, cx + 7, cy - 5), fill=ICON)
+        d.rectangle((cx - 2, cy - 9, cx + 2, cy - 7), fill=ICON)
+        d.polygon([(cx - 6, cy - 4), (cx + 6, cy - 4), (cx + 5, cy + 8), (cx - 5, cy + 8)], fill=ICON)
     elif action == "select":
         d.line((cx - 8, cy, cx - 3, cy + 6, cx + 8, cy - 7), fill=ACCENT, width=4, joint="curve")
+
+
+def draw_bt(d: ImageDraw.ImageDraw, cx: int, cy: int, h: int, fill=ICON, width: int = 2) -> None:
+    """Bluetooth rune, h pixels tall, centred on (cx, cy)."""
+    t, b, q = cy - h / 2, cy + h / 2, h / 4
+    d.line((cx - q, cy - q, cx + q, cy + q, cx, b, cx, t, cx + q, cy - q, cx - q, cy + q),
+           fill=fill, width=width, joint="curve")
 
 
 def _font(bold: bool, size: int):
@@ -161,6 +172,43 @@ class Display:
                 draw_icon(d, action, *ICON_POS[button], False)
         self._disp.display(img)
 
+    def render_list(self, title: str, rows: list[tuple[str, bool]], idx: int,
+                    icons: dict[str, str], empty: str = "") -> None:
+        """Scrolling list (Bluetooth screen). rows: (label, ticked)."""
+        img = Image.new("RGB", (W, H), BG)
+        d = ImageDraw.Draw(img)
+        mid = W // 2
+        draw_bt(d, 52, 17, 16, fill=SUBTEXT)
+        d.text((mid + 6, 17), title, font=self.f_sub, fill=SUBTEXT, anchor="mm")
+
+        if not rows:
+            d.multiline_text((mid, 120), empty, font=self.f_sub, fill=TEXT,
+                             anchor="mm", align="center", spacing=6)
+        else:
+            row_h, top, visible = 34, 38, 5
+            first = max(0, min(idx - visible // 2, len(rows) - visible))
+            for i in range(first, min(first + visible, len(rows))):
+                label, ticked = rows[i]
+                y = top + (i - first) * row_h
+                if i == idx:
+                    d.rounded_rectangle((14, y, 226, y + row_h - 4), radius=8,
+                                        fill=PANEL, outline=ACCENT, width=2)
+                colour = TEXT if i == idx else SUBTEXT
+                d.text((26, y + (row_h - 4) // 2), self._fit(d, label, self.f_sub, 166),
+                       font=self.f_sub, fill=colour, anchor="lm")
+                if ticked:
+                    cy = y + (row_h - 4) // 2
+                    d.line((198, cy, 203, cy + 6, 214, cy - 7), fill=ACCENT, width=4, joint="curve")
+            if first > 0:
+                d.polygon([(mid - 6, 34), (mid + 6, 34), (mid, 29)], fill=SUBTEXT)
+            if first + visible < len(rows):
+                d.polygon([(mid - 6, 211), (mid + 6, 211), (mid, 216)], fill=SUBTEXT)
+
+        for button, action in icons.items():
+            if button in ICON_POS:
+                draw_icon(d, action, *ICON_POS[button], False)
+        self._disp.display(img)
+
     @staticmethod
     def _fit(d: ImageDraw.ImageDraw, text: str, font, width: int) -> str:
         if d.textlength(text, font=font) <= width:
@@ -171,7 +219,7 @@ class Display:
 
     def render(self, state: dict, info: TrackInfo | None, art, volume_overlay: int | None,
                max_volume: int, hint: str = "", icons: dict[str, str] | None = None,
-               banner: str | None = None) -> None:
+               banner: str | None = None, bluetooth: bool = False) -> None:
         img = Image.new("RGB", (W, H), BG)
         d = ImageDraw.Draw(img)
         mid = W // 2
@@ -209,6 +257,9 @@ class Display:
             for button, action in icons.items():
                 if button in ICON_POS:
                     draw_icon(d, action, *ICON_POS[button], playing)
+
+        if bluetooth and volume_overlay is None and state.get("logged_in"):
+            draw_bt(d, W // 2, 224, 14)  # playing through Bluetooth
 
         if volume_overlay is not None:
             x1, x2, y1, y2 = 30, 210, 216, 228  # clear of the B and Y icons

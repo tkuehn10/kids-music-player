@@ -69,6 +69,28 @@ Names and covers come from, best first: the `| Name` in the file, Spotify's publ
 oEmbed endpoint, then what Soloist reports once the playlist has played. They're
 cached in `~/.cache/kidplayer/playlists.json`.
 
+## Bluetooth headphones and speakers
+
+Hold ☰ for 2 s (`BT_HOLD_SECS`) to open the Bluetooth screen; a short press still
+opens the playlist picker. Bluetooth works even before Spotify is paired.
+
+| Input | On the Bluetooth screen |
+|---|---|
+| Turn the knob | Move through: Speaker, paired devices (✓ = in use), Find new… |
+| Knob press or ✓ | Use it: switch to the built-in speaker, connect a paired device, or search |
+| ✓ on a search result | Pair, trust and connect it (put it in pairing mode first) |
+| 🗑 twice | Forget the highlighted paired device |
+| ✕ | Back |
+
+Audio follows Bluetooth automatically: when a paired device switches on and
+connects, sound moves to it and a small ᛒ shows on the now-playing screen; when it
+goes away, sound returns to the speaker. While Bluetooth is in use the volume cap is
+`BT_MAX_VOLUME` (defaults to `MAX_VOLUME`), worth setting lower for headphones.
+
+The Pi 3A+ shares one radio between Wi-Fi and Bluetooth. Keep the Pi on 5 GHz Wi-Fi
+if you can; searches use classic-Bluetooth-only scans (`scan bredr`) to keep the
+radio load down.
+
 ## Screen off at night
 
 Set `SCREEN_OFF_HOURS` in `/etc/kidplayer/env`, e.g. `SCREEN_OFF_HOURS=20:30-07:00`

@@ -16,6 +16,9 @@ class Controls:
     A short knob press fires "enc_press" on *release*, so the start of a long
     press doesn't toggle play/pause.
 
+    The playlist button (☰) also has a long press: held for BT_HOLD_SECS it
+    emits "bt_menu"; a short press emits its name on release, as above.
+
     gpiozero callbacks run on background threads, so every event is handed
     to the asyncio loop with call_soon_threadsafe.
     """
@@ -27,9 +30,16 @@ class Controls:
         self._devices = []  # keep references, or gpiozero closes the pins
 
         for name, pin in cfg.buttons.items():
-            b = Button(pin, bounce_time=0.05)
-            b.when_pressed = lambda n=name: self._emit(n)
+            if cfg.actions.get(name) == "playlist":
+                b = Button(pin, bounce_time=0.05, hold_time=cfg.bt_hold_secs)
+                b.when_pressed = self._menu_pressed
+                b.when_held = self._menu_held
+                b.when_released = lambda n=name: self._menu_released(n)
+            else:
+                b = Button(pin, bounce_time=0.05)
+                b.when_pressed = lambda n=name: self._emit(n)
             self._devices.append(b)
+        self._menu_long = False
 
         enc = RotaryEncoder(cfg.enc_a, cfg.enc_b, max_steps=0)
         # If the knob turns the "wrong" way, swap ENC_A and ENC_B in the env file.
@@ -45,6 +55,17 @@ class Controls:
         sw.when_held = lambda: self._sw_held(sw)
         sw.when_released = self._sw_released
         self._devices.append(sw)
+
+    def _menu_pressed(self) -> None:
+        self._menu_long = False
+
+    def _menu_held(self) -> None:
+        self._menu_long = True
+        self._emit("bt_menu")
+
+    def _menu_released(self, name: str) -> None:
+        if not self._menu_long:
+            self._emit(name)
 
     def _sw_pressed(self) -> None:
         self._held = False

@@ -8,6 +8,8 @@ Controls:
   knob            volume, capped at MAX_VOLUME
   In the picker:  knob scrolls, knob press or Y plays, any other button cancels,
                   and it closes by itself after PICKER_TIMEOUT_SECS
+  hold ☰ (2 s)    Bluetooth screen: connect/pair/forget headphones and speakers
+                  (see bluetooth_menu.py); audio follows a connected device
   hold knob       shut down cleanly after POWER_HOLD_SECS (countdown on screen)
   SCREEN_OFF_HOURS  screen and backlight off in that window; the first press of
                   anything only wakes it, for SCREEN_WAKE_SECS
@@ -20,6 +22,8 @@ import logging
 import signal
 import time
 
+from . import bluetooth as bt
+from .bluetooth_menu import BluetoothMenu
 from .config import Config, load
 from .controls import Controls
 from .display import Display, fetch_art
@@ -48,16 +52,18 @@ class App:
         self.shutting_down = False
         self.wake_until = 0.0         # loop time until which off hours are overridden
         self.screen_powered = True    # what the panel is actually doing
+        self.bt_sink: str | None = None  # node.name of the Bluetooth output in use
         self.loop = asyncio.get_running_loop()
+        self.btmenu = BluetoothMenu(self)
 
     # -- Soloist -> app ------------------------------------------------------
     def on_state(self, state: dict, event: str) -> None:
         vol = state.get("volume")
         if event in ("volume_changed", "playback_state") and vol is not None \
-                and vol > self.cfg.max_volume:
+                and vol > self.cap():
             # Someone pushed it past the cap from a phone: pull it back.
-            log.info("volume %s above cap, clamping to %s", vol, self.cfg.max_volume)
-            asyncio.create_task(self.soloist.command("set_volume", volume=self.cfg.max_volume))
+            log.info("volume %s above cap, clamping to %s", vol, self.cap())
+            asyncio.create_task(self.soloist.command("set_volume", volume=self.cap()))
         if event == "volume_changed":
             self._show_volume()
         if event in ("playback_state", "context_changed"):
@@ -93,10 +99,23 @@ class App:
             await self.power_off()
             return
 
+        action = "play_pause" if event == "enc_press" else self.cfg.actions.get(event, event)
+        # Bluetooth works with or without a Spotify session.
+        if event == "bt_menu":
+            if self.picker is not None:
+                self.close_picker()
+            if self.btmenu.is_open:
+                self.btmenu.close()
+            else:
+                await self.btmenu.open()
+            return
+        if self.btmenu.is_open:
+            await self.btmenu.event(event, action)
+            return
+
         s = self.soloist.state
         if not s["logged_in"]:
             return
-        action = "play_pause" if event == "enc_press" else self.cfg.actions.get(event, event)
         if self.picker is not None:
             await self.picker_event(event, action)
             return
@@ -109,9 +128,9 @@ class App:
         elif action == "playlist" and len(self.playlists):
             self.open_picker()
         elif action in ("vol_up", "vol_down"):
-            current = s["volume"] if s["volume"] is not None else self.cfg.max_volume // 2
+            current = s["volume"] if s["volume"] is not None else self.cap() // 2
             step = self.cfg.volume_step if action == "vol_up" else -self.cfg.volume_step
-            new = max(0, min(self.cfg.max_volume, current + step))
+            new = max(0, min(self.cap(), current + step))
             s["volume"] = new  # optimistic; volume_changed confirms
             self._show_volume()
             self.redraw.set()
@@ -162,6 +181,51 @@ class App:
     async def refresh_playlists(self) -> None:
         if await asyncio.to_thread(self.playlists.refresh):
             self.redraw.set()
+
+    # -- audio output -------------------------------------------------------------------
+    def cap(self) -> int:
+        return self.cfg.bt_max_volume if self.bt_sink else self.cfg.max_volume
+
+    async def check_audio_output(self) -> None:
+        """Send audio to a connected Bluetooth device, else to the built-in speaker."""
+        sinks, default = await bt.sinks()
+        bt_sinks = [s for s in sinks if s.bluetooth]
+        if bt_sinks:
+            target = bt_sinks[0]
+            if target.name != self.bt_sink:  # just connected
+                log.info("audio -> %s", target.description)
+                await bt.use_sink(target, self.cfg.sink_volume)
+                self.bt_sink = target.name
+                vol = self.soloist.state.get("volume")
+                if vol is not None and vol > self.cap():
+                    await self.soloist.command("set_volume", volume=self.cap())
+                self.redraw.set()
+            elif default != target.name:
+                await bt.use_sink(target)
+            return
+        if self.bt_sink is not None:
+            log.info("audio -> speaker")
+            self.bt_sink = None
+            self.redraw.set()
+        builtin = next((s for s in sinks if not s.bluetooth), None)
+        if builtin and default and default != builtin.name:
+            await bt.use_sink(builtin)
+
+    async def use_builtin_speaker(self) -> None:
+        sinks, _ = await bt.sinks()
+        builtin = next((s for s in sinks if not s.bluetooth), None)
+        if builtin:
+            await bt.use_sink(builtin)
+        self.bt_sink = None
+        self.redraw.set()
+
+    async def audio_loop(self) -> None:
+        while True:
+            try:
+                await self.check_audio_output()
+            except Exception:  # noqa: BLE001 - keep trying
+                log.exception("audio output check failed")
+            await asyncio.sleep(5)
 
     # -- screen off hours ------------------------------------------------------------
     def in_off_hours(self) -> bool:
@@ -234,6 +298,15 @@ class App:
             if not want:
                 if self.picker is not None:
                     self.close_picker()
+                if self.btmenu.is_open:
+                    self.btmenu.close()
+                continue
+
+            if self.btmenu.is_open:
+                try:
+                    await asyncio.to_thread(self.btmenu.render, self.display)
+                except Exception:  # noqa: BLE001 - keep the UI alive
+                    log.exception("bluetooth screen render failed")
                 continue
 
             if self.picker is not None:
@@ -253,8 +326,8 @@ class App:
                      if act != "playlist" or len(self.playlists)}
             try:
                 await asyncio.to_thread(self.display.render, state, info, self.art,
-                                        overlay, self.cfg.max_volume, hint, icons,
-                                        self.banner)
+                                        overlay, self.cap(), hint, icons,
+                                        self.banner, self.bt_sink is not None)
             except Exception:  # noqa: BLE001 - keep the UI alive
                 log.exception("render failed")
 
@@ -288,7 +361,8 @@ async def amain() -> None:
     app.redraw.set()
     tasks = [asyncio.create_task(app.soloist.run()), asyncio.create_task(app.render_loop()),
              asyncio.create_task(app.refresh_playlists()),
-             asyncio.create_task(app.off_hours_loop())]
+             asyncio.create_task(app.off_hours_loop()),
+             asyncio.create_task(app.audio_loop())]
     await stop.wait()
     for t in tasks:
         t.cancel()

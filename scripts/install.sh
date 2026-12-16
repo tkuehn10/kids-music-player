@@ -19,7 +19,8 @@ export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 echo "==> Packages"
 sudo apt-get update -qq
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-  pipewire pipewire-pulse wireplumber \
+  pipewire pipewire-pulse wireplumber pipewire-bin \
+  bluez libspa-0.2-bluetooth \
   python3-venv python3-gpiozero python3-lgpio python3-pil python3-spidev python3-numpy \
   fonts-dejavu-core gpiod rsync curl >/dev/null
 
@@ -60,6 +61,17 @@ fi
 
 echo "==> Soloist"
 "$REPO_DIR/scripts/update-soloist.sh" --no-restart
+
+echo "==> Bluetooth audio"
+sudo rfkill unblock bluetooth || true
+sudo systemctl enable --now --quiet bluetooth.service
+wp_dir="$HOME/.config/wireplumber/wireplumber.conf.d"
+mkdir -p "$wp_dir"
+if ! cmp -s "$REPO_DIR/system/wireplumber/50-bluez-headless.conf" "$wp_dir/50-bluez-headless.conf"; then
+  cp "$REPO_DIR/system/wireplumber/50-bluez-headless.conf" "$wp_dir/"
+  systemctl --user restart wireplumber.service || true
+  echo "    WirePlumber Bluetooth config updated"
+fi
 
 echo "==> Boot/shutdown screens and knob power-off"
 render() {  # fill in the @...@ placeholders in a template
