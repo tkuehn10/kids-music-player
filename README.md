@@ -69,6 +69,16 @@ Names and covers come from, best first: the `| Name` in the file, Spotify's publ
 oEmbed endpoint, then what Soloist reports once the playlist has played. They're
 cached in `~/.cache/kidplayer/playlists.json`.
 
+## Screen off at night
+
+Set `SCREEN_OFF_HOURS` in `/etc/kidplayer/env`, e.g. `SCREEN_OFF_HOURS=20:30-07:00`
+(24-hour times, may cross midnight; empty keeps the screen on). In that window the
+backlight is off and the panel asleep. Music keeps playing and all controls work.
+In the dark the first press of anything only lights the screen, for
+`SCREEN_WAKE_SECS` (default 15), since the button icons can't be seen; the next
+press does its normal job. Holding the knob to shut down works straight away.
+Times use the Pi's clock: check `timedatectl` shows your time zone.
+
 ## Boot and shutdown screens
 
 | When | Screen | Drawn by |

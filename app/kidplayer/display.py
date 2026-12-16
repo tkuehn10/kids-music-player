@@ -2,6 +2,7 @@
 
 import io
 import logging
+import time
 import urllib.request
 
 from PIL import Image, ImageDraw, ImageFont
@@ -93,6 +94,19 @@ class Display:
         self.f_title = _font(True, 21)
         self.f_sub = _font(False, 17)
         self.f_big = _font(True, 26)
+
+    def set_power(self, on: bool) -> None:
+        """Backlight and panel together. Off = backlight off and the ST7789 asleep."""
+        d = self._disp
+        if on:
+            d.command(0x11)  # SLPOUT
+            time.sleep(0.12)  # datasheet: wait 120 ms after sleep out
+            d.command(0x29)  # DISPON
+            d.set_backlight(True)
+        else:
+            d.set_backlight(False)
+            d.command(0x28)  # DISPOFF
+            d.command(0x10)  # SLPIN
 
     def message(self, title: str, subtitle: str = "") -> None:
         """Full-screen message (boot, shutdown, errors)."""

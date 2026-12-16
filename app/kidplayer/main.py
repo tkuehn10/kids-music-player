@@ -9,6 +9,8 @@ Controls:
   In the picker:  knob scrolls, knob press or Y plays, any other button cancels,
                   and it closes by itself after PICKER_TIMEOUT_SECS
   hold knob       shut down cleanly after POWER_HOLD_SECS (countdown on screen)
+  SCREEN_OFF_HOURS  screen and backlight off in that window; the first press of
+                  anything only wakes it, for SCREEN_WAKE_SECS
 Button -> action mapping lives in Config.actions; the screen draws an icon
 beside each button to match.
 """
@@ -16,6 +18,7 @@ beside each button to match.
 import asyncio
 import logging
 import signal
+import time
 
 from .config import Config, load
 from .controls import Controls
@@ -43,6 +46,8 @@ class App:
         self.volume_overlay_until = 0.0
         self.banner: str | None = None
         self.shutting_down = False
+        self.wake_until = 0.0         # loop time until which off hours are overridden
+        self.screen_powered = True    # what the panel is actually doing
         self.loop = asyncio.get_running_loop()
 
     # -- Soloist -> app ------------------------------------------------------
@@ -66,6 +71,14 @@ class App:
     async def handle(self, event: str) -> None:
         if self.shutting_down:
             return
+        if self.cfg.screen_off:
+            was_dark = not self.screen_should_be_on()
+            self.wake_until = self.loop.time() + self.cfg.screen_wake_secs
+            self.loop.call_later(self.cfg.screen_wake_secs + 0.1, self.redraw.set)
+            if was_dark and not (event.startswith("hold") or event == "power_off"):
+                # In the dark you can't see the icons, so the first press only wakes.
+                self.redraw.set()
+                return
         # Power controls work even with no Spotify session.
         if event.startswith("hold:"):
             left = self.cfg.power_hold_secs - int(event.split(":")[1])
@@ -150,6 +163,36 @@ class App:
         if await asyncio.to_thread(self.playlists.refresh):
             self.redraw.set()
 
+    # -- screen off hours ------------------------------------------------------------
+    def in_off_hours(self) -> bool:
+        if not self.cfg.screen_off:
+            return False
+        start, end = self.cfg.screen_off
+        t = time.localtime()
+        now = t.tm_hour * 60 + t.tm_min
+        return start <= now < end if start < end else now >= start or now < end
+
+    def screen_should_be_on(self) -> bool:
+        return (self.shutting_down or not self.in_off_hours()
+                or self.loop.time() < self.wake_until)
+
+    async def off_hours_loop(self) -> None:
+        """Notice the start and end of off hours."""
+        while self.cfg.screen_off:
+            await asyncio.sleep(20)
+            if self.screen_should_be_on() != self.screen_powered:
+                self.redraw.set()
+
+    async def set_screen(self, on: bool) -> None:
+        if on == self.screen_powered:
+            return
+        log.info("screen %s", "on" if on else "off")
+        try:
+            await asyncio.to_thread(self.display.set_power, on)
+            self.screen_powered = on
+        except Exception:  # noqa: BLE001 - never let this take the UI down
+            log.exception("screen power change failed")
+
     async def power_off(self) -> None:
         """Pause, say goodbye, and shut the Pi down cleanly.
 
@@ -157,6 +200,7 @@ class App:
         """
         self.shutting_down = True
         log.info("power off requested from the knob")
+        await self.set_screen(True)
         if self.soloist.state["status"] == "playing":
             await self.soloist.command("pause")
         await asyncio.to_thread(self.display.message, "Goodbye!", "Turning off…\nDon't unplug yet")
@@ -184,6 +228,13 @@ class App:
             self.redraw.clear()
             if self.shutting_down:
                 continue  # leave the goodbye screen up
+
+            want = self.screen_should_be_on()
+            await self.set_screen(want)
+            if not want:
+                if self.picker is not None:
+                    self.close_picker()
+                continue
 
             if self.picker is not None:
                 await self.render_picker()
@@ -236,7 +287,8 @@ async def amain() -> None:
 
     app.redraw.set()
     tasks = [asyncio.create_task(app.soloist.run()), asyncio.create_task(app.render_loop()),
-             asyncio.create_task(app.refresh_playlists())]
+             asyncio.create_task(app.refresh_playlists()),
+             asyncio.create_task(app.off_hours_loop())]
     await stop.wait()
     for t in tasks:
         t.cancel()

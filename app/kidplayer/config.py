@@ -10,6 +10,22 @@ def _int(name: str, default: int) -> int:
     return int(os.environ.get(name, default))
 
 
+def _hours(text: str) -> tuple[int, int] | None:
+    """"21:00-07:00" -> (1260, 420) minutes after midnight. Empty or bad -> None."""
+    try:
+        start, end = (part.strip() for part in text.split("-"))
+        mins = []
+        for t in (start, end):
+            h, m = t.split(":")
+            h, m = int(h), int(m)
+            if not (0 <= h < 24 and 0 <= m < 60):
+                raise ValueError
+            mins.append(h * 60 + m)
+        return (mins[0], mins[1]) if mins[0] != mins[1] else None
+    except ValueError:
+        return None
+
+
 @dataclass
 class Config:
     ws_url: str
@@ -21,6 +37,8 @@ class Config:
     enc_sw: int
     power_hold_secs: int
     picker_timeout_secs: int
+    screen_off: tuple[int, int] | None  # (start, end) minutes after midnight
+    screen_wake_secs: int
     # Pirate Audio 3W buttons (BCM). Y is 24, not 20: 18-21 belong to I2S.
     buttons: dict[str, int] = field(
         default_factory=lambda: {"A": 5, "B": 6, "X": 16, "Y": 24}
@@ -47,4 +65,6 @@ def load() -> Config:
         enc_sw=_int("ENC_SW", 22),
         power_hold_secs=max(2, _int("POWER_HOLD_SECS", 5)),
         picker_timeout_secs=max(3, _int("PICKER_TIMEOUT_SECS", 15)),
+        screen_off=_hours(env.get("SCREEN_OFF_HOURS", "")),
+        screen_wake_secs=max(3, _int("SCREEN_WAKE_SECS", 15)),
     )
