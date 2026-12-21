@@ -83,11 +83,38 @@ def _oembed(uri: str) -> tuple[str, str | None]:
     return data.get("title") or "", data.get("thumbnail_url")
 
 
+LIKED_NAME = "Liked Songs"
+SOURCES = ("auto", "account", "file", "both")
+
+
+def liked_uri(user_id: str) -> str:
+    return f"spotify:user:{user_id}:collection"
+
+
+def is_liked(uri: str) -> bool:
+    return uri.startswith("spotify:user:") and uri.endswith(":collection")
+
+
 class PlaylistStore:
-    def __init__(self, items: list[Playlist], cache_path: Path | None = None):
-        self.items = items
-        self.cache_path = cache_path or Path(
-            os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "kidplayer" / "playlists.json"
+    """What the picker shows: Liked Songs first, then playlists by PLAYLIST_SOURCE.
+
+      auto     the account's playlists; playlists.txt if those aren't available
+      account  only the account's playlists
+      file     only playlists.txt
+      both     playlists.txt first, then the account's playlists
+    """
+
+    def __init__(self, items: list[Playlist], cache_path: Path | None = None,
+                 source: str = "auto", include_liked: bool = True):
+        self.file_items = items
+        self.source = source if source in SOURCES else "auto"
+        self.include_liked = include_liked
+        self.user_id: str | None = None
+        self.account_items: list[Playlist] | None = None  # None: never fetched
+        self.items: list[Playlist] = []
+        cache_dir = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "kidplayer"
+        self.cache_path = cache_path or cache_dir / "playlists.json"
+        self.account_cache = self.cache_path.with_name("account-playlists.json")
         try:
             cache = json.loads(self.cache_path.read_text())
         except (OSError, ValueError):
@@ -96,6 +123,48 @@ class PlaylistStore:
             c = cache.get(p.uri, {})
             p.name = p.name or c.get("name", "")
             p.art_url = c.get("art_url")
+        try:  # last known account list, so the picker works offline straight after boot
+            acct = json.loads(self.account_cache.read_text())
+            self.user_id = acct.get("user_id")
+            if acct.get("items") is not None:
+                self.account_items = [Playlist(i["uri"], i.get("name", ""), i.get("art_url"))
+                                      for i in acct["items"]]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        self._rebuild()
+
+    def _rebuild(self) -> None:
+        acct = self.account_items or []
+        if self.source == "file":
+            base = self.file_items
+        elif self.source == "account":
+            base = acct
+        elif self.source == "both":
+            seen = {p.uri for p in self.file_items}
+            base = self.file_items + [p for p in acct if p.uri not in seen]
+        else:  # auto
+            base = acct or self.file_items
+        items = []
+        if self.include_liked and self.user_id:
+            items.append(Playlist(liked_uri(self.user_id), LIKED_NAME, None, True))
+        items += [p for p in base if not is_liked(p.uri)]
+        self.items = items
+
+    def set_account(self, user_id: str, items: list[Playlist] | None) -> None:
+        """New data from the Web API. items=None keeps the previous account list."""
+        self.user_id = user_id
+        if items is not None:
+            self.account_items = items
+        self._rebuild()
+        try:
+            self.account_cache.parent.mkdir(parents=True, exist_ok=True)
+            self.account_cache.write_text(json.dumps({
+                "user_id": self.user_id,
+                "items": None if self.account_items is None else
+                [{"uri": p.uri, "name": p.name, "art_url": p.art_url} for p in self.account_items],
+            }, indent=1))
+        except OSError as e:
+            log.warning("couldn't save account playlists: %s", e)
 
     def __len__(self) -> int:
         return len(self.items)
@@ -110,7 +179,7 @@ class PlaylistStore:
         """Blocking: look up missing names/covers via oEmbed. Returns True if anything changed."""
         changed = False
         for p in self.items:
-            if p.name and p.art_url:
+            if (p.name and p.art_url) or is_liked(p.uri):
                 continue
             try:
                 title, thumb = _oembed(p.uri)
@@ -143,7 +212,7 @@ class PlaylistStore:
 
     def save(self) -> None:
         data = {p.uri: {"name": "" if p.user_named else p.name, "art_url": p.art_url}
-                for p in self.items}
+                for p in self.file_items}
         try:
             self.cache_path.parent.mkdir(parents=True, exist_ok=True)
             self.cache_path.write_text(json.dumps(data, indent=1))

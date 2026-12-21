@@ -6,7 +6,8 @@ Controls:
   knob press      add the song to Liked Songs, or take it out (needs
                   scripts/spotify-login.sh; without it the knob press plays/pauses)
   X               next track        (top right)
-  Y               open the playlist picker (bottom right), from /etc/kidplayer/playlists.txt
+  Y               open the playlist picker (bottom right): Liked Songs, then the account's
+                  playlists and/or /etc/kidplayer/playlists.txt (PLAYLIST_SOURCE)
   knob            volume, capped at MAX_VOLUME
   In the picker:  knob scrolls, knob press or Y plays, any other button cancels,
                   and it closes by itself after PICKER_TIMEOUT_SECS
@@ -28,8 +29,8 @@ from . import bluetooth as bt
 from .bluetooth_menu import BluetoothMenu
 from .config import Config, load
 from .controls import Controls
-from .display import Display, fetch_art
-from .playlists import PlaylistStore
+from .display import Display, fetch_art, liked_art
+from .playlists import Playlist, PlaylistStore, is_liked
 from .soloist import Soloist, track_info
 from .spotify_web import SpotifyWeb
 
@@ -46,7 +47,10 @@ class App:
         self.redraw = asyncio.Event()
         self.art_url: str | None = None
         self.art = None
-        self.playlists = PlaylistStore(cfg.playlists)
+        self.playlists = PlaylistStore(cfg.playlists, source=cfg.playlist_source,
+                                       include_liked=cfg.liked_entry)
+        self._account_fetched = -1e9  # loop time of the last account playlist fetch
+        self._liked_art = None
         self.picker: int | None = None  # selected index while the picker is open
         self._picker_timer: asyncio.TimerHandle | None = None
         self.picker_art: dict[str, object] = {}  # art_url -> Image or None
@@ -161,6 +165,7 @@ class App:
 
     # -- playlist picker ---------------------------------------------------------
     def open_picker(self) -> None:
+        asyncio.create_task(self.refresh_account_playlists())  # quietly, if stale
         current = self.playlists.index_of((self.soloist.state.get("context") or {}).get("uri"))
         self.picker = current if current is not None else 0
         self._touch_picker()
@@ -204,6 +209,32 @@ class App:
     async def refresh_playlists(self) -> None:
         if await asyncio.to_thread(self.playlists.refresh):
             self.redraw.set()
+
+    async def refresh_account_playlists(self, force: bool = False) -> None:
+        """Fetch the account's playlists (and id, for Liked Songs), at most every 5 min."""
+        if not self.web.configured or self.cfg.playlist_source == "file" and not self.cfg.liked_entry:
+            return
+        if not force and self.loop.time() - self._account_fetched < 300:
+            return
+        self._account_fetched = self.loop.time()
+        user_id, items = await self.web.account_playlists(
+            owned_only=self.cfg.account_playlists == "owned",
+            want_playlists=self.cfg.playlist_source != "file")
+        if user_id is None:
+            return
+        current = self.playlists.items[self.picker].uri if self.picker is not None \
+            and self.picker < len(self.playlists) else None
+        self.playlists.set_account(
+            user_id, None if items is None else [Playlist(i["uri"], i["name"], i["art_url"])
+                                                 for i in items])
+        if self.picker is not None:  # keep the same playlist selected if it's still there
+            if not len(self.playlists):
+                self.close_picker()
+            else:
+                idx = self.playlists.index_of(current)
+                self.picker = idx if idx is not None else min(self.picker, len(self.playlists) - 1)
+        log.info("picker has %d entries", len(self.playlists))
+        self.redraw.set()
 
     # -- Liked Songs -------------------------------------------------------------------
     async def toggle_like(self) -> None:
@@ -376,7 +407,13 @@ class App:
 
     async def render_picker(self) -> None:
         idx = self.picker
-        url = self.playlists.items[idx].art_url
+        entry = self.playlists.items[idx]
+        url = entry.art_url
+        if is_liked(entry.uri) and not url:
+            if self._liked_art is None:
+                self._liked_art = liked_art()
+            url = "liked:"
+            self.picker_art[url] = self._liked_art
         if url and url not in self.picker_art:
             self.picker_art[url] = await asyncio.to_thread(fetch_art, url)
             if self.picker != idx:  # knob moved while we were downloading
@@ -403,6 +440,7 @@ async def amain() -> None:
     app.redraw.set()
     tasks = [asyncio.create_task(app.soloist.run()), asyncio.create_task(app.render_loop()),
              asyncio.create_task(app.refresh_playlists()),
+             asyncio.create_task(app.refresh_account_playlists(force=True)),
              asyncio.create_task(app.off_hours_loop()),
              asyncio.create_task(app.audio_loop())]
     await stop.wait()

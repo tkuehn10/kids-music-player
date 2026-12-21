@@ -61,14 +61,25 @@ Press ☰ to open it. The selected playlist's cover and name fill the screen.
 | A (✕) or any other button | Close without changing anything |
 | Nothing for 15 s | Closes by itself (`PICKER_TIMEOUT_SECS`) |
 
-The playlist that's currently playing has a green outline. Playlists are listed in
-`/etc/kidplayer/playlists.txt`, one Spotify share link or URI per line, optionally
-followed by `| Name`. Any public playlist, album, track or podcast works. Restart the
-UI after editing: `systemctl --user restart kidplayer-ui`.
+The playlist that's currently playing has a green outline.
 
-Names and covers come from, best first: the `| Name` in the file, Spotify's public
-oEmbed endpoint, then what Soloist reports once the playlist has played. They're
-cached in `~/.cache/kidplayer/playlists.json`.
+### What the picker lists
+
+With the Spotify login (see Liked Songs below) the picker fills itself from the
+kid's account: **Liked Songs** first, then their playlists. It refreshes at start-up
+and when ☰ opens (at most every 5 minutes), and keeps the last list for offline use.
+
+| Setting in `/etc/kidplayer/env` | Values (default first) |
+|---|---|
+| `PLAYLIST_SOURCE` | `auto`: the account's playlists, or `playlists.txt` if those aren't available · `account` · `file` · `both` (`playlists.txt` first, then the account's) |
+| `ACCOUNT_PLAYLISTS` | `all`: ones the kid made or follows · `owned`: only ones they made |
+| `LIKED_SONGS_ENTRY` | `yes` · `no` |
+
+`/etc/kidplayer/playlists.txt` holds one Spotify share link or URI per line,
+optionally followed by `| Name`; albums, tracks and podcasts work too. Restart the
+UI after editing it: `systemctl --user restart kidplayer-ui`. Names and covers for
+those come from the `| Name`, Spotify's oEmbed endpoint, or what Soloist reports once
+played, cached in `~/.cache/kidplayer/playlists.json`.
 
 ## Liked Songs (knob press)
 
@@ -89,7 +100,8 @@ Until then, the knob press plays/pauses.
 4. `systemctl --user restart kidplayer-ui`
 
 The login is stored in `~/.config/kidplayer/spotify-token.json` (mode 600) and
-refreshes itself. In the playlist picker and the Bluetooth screen the knob press
+refreshes itself. Logins made before the account-playlists feature only cover Liked
+Songs: run `spotify-login.sh` again to let the picker read playlists. In the playlist picker and the Bluetooth screen the knob press
 still means "select".
 
 ## Bluetooth headphones and speakers

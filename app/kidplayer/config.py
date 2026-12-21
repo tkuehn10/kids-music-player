@@ -43,6 +43,9 @@ class Config:
     bt_max_volume: int
     bt_hold_secs: int
     spotify_client_id: str
+    playlist_source: str
+    account_playlists: str
+    liked_entry: bool
     # Pirate Audio 3W buttons (BCM). Y is 24, not 20: 18-21 belong to I2S.
     buttons: dict[str, int] = field(
         default_factory=lambda: {"A": 5, "B": 6, "X": 16, "Y": 24}
@@ -75,4 +78,7 @@ def load() -> Config:
         bt_max_volume=max(0, min(100, _int("BT_MAX_VOLUME", _int("MAX_VOLUME", 80)))),
         bt_hold_secs=max(1, _int("BT_HOLD_SECS", 2)),
         spotify_client_id=env.get("SPOTIFY_CLIENT_ID", "").strip(),
+        playlist_source=env.get("PLAYLIST_SOURCE", "auto").strip().lower(),
+        account_playlists=env.get("ACCOUNT_PLAYLISTS", "all").strip().lower(),
+        liked_entry=env.get("LIKED_SONGS_ENTRY", "yes").strip().lower() not in ("no", "0", "false", "off"),
     )

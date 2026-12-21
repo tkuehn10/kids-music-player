@@ -81,8 +81,7 @@ def draw_heart(d: ImageDraw.ImageDraw, cx: int, cy: int, s: int, fill=HEART) -> 
     r = s / 2
     d.ellipse((cx - s, cy - r - r / 2, cx, cy + r - r / 2), fill=fill)
     d.ellipse((cx, cy - r - r / 2, cx + s, cy + r - r / 2), fill=fill)
-    d.polygon([(cx - s + 0.6, cy + 0.2 * s - r / 2), (cx + s - 0.6, cy + 0.2 * s - r / 2),
-               (cx, cy + s)], fill=fill)
+    d.polygon([(cx - s, cy - r / 2), (cx + s, cy - r / 2), (cx, cy + s)], fill=fill)
 
 
 def _font(bold: bool, size: int):
@@ -91,6 +90,18 @@ def _font(bold: bool, size: int):
         return ImageFont.truetype(_FONT_DIR + name, size)
     except OSError:
         return ImageFont.load_default(size)
+
+
+def liked_art() -> Image.Image:
+    """Our own Liked Songs cover: purple-blue gradient with a white heart."""
+    img = Image.new("RGB", (ART, ART))
+    d = ImageDraw.Draw(img)
+    top, bottom = (80, 30, 200), (130, 190, 230)
+    for y in range(ART):
+        t = y / (ART - 1)
+        d.line((0, y, ART, y), fill=tuple(int(a + (b - a) * t) for a, b in zip(top, bottom)))
+    draw_heart(d, ART // 2, ART // 2 - 4, 34, fill=(255, 255, 255))
+    return img
 
 
 def fetch_art(url: str) -> Image.Image | None:
