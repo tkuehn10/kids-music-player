@@ -1,7 +1,8 @@
 # Deploy whatever is checked out on this laptop to the players.
 #   cd ansible
-#   ansible-playbook deploy.yml                 # both units
-#   ansible-playbook deploy.yml --limit kid1    # just one
+#   ansible-playbook deploy.yml -K                 # both units
+#   ansible-playbook deploy.yml -K --limit kid2    # just one
+# -K asks once for the Pi user's sudo password.
 # Code is pushed with rsync, so the Pis need no GitHub credentials.
 - name: Deploy kids music player
   hosts: players
@@ -25,10 +26,29 @@
           - "--exclude=__pycache__"
           - "--exclude=ansible/inventory.ini"
 
+    # install.sh runs sudo itself, and sudo on these Pis asks for a password, which
+    # nothing can type in here. So allow password-free sudo for this user only
+    # while the script runs, and always take it away again afterwards.
     - name: Run install script
-      ansible.builtin.command: "{{ repo_dir }}/scripts/install.sh"
-      register: install
-      changed_when: true
+      block:
+        - name: Allow password-free sudo during the install
+          become: true
+          ansible.builtin.copy:
+            dest: /etc/sudoers.d/zz-kidplayer-deploy
+            content: "{{ ansible_user }} ALL=(ALL) NOPASSWD: ALL\n"
+            mode: "0440"
+            validate: /usr/sbin/visudo -cf %s
+
+        - name: Run install.sh
+          ansible.builtin.command: "{{ repo_dir }}/scripts/install.sh"
+          register: install
+          changed_when: true
+      always:
+        - name: Remove password-free sudo
+          become: true
+          ansible.builtin.file:
+            path: /etc/sudoers.d/zz-kidplayer-deploy
+            state: absent
 
     - name: Show install output
       ansible.builtin.debug:

@@ -159,7 +159,7 @@ If an icon sits next to the wrong button, adjust `ICON_POS` in `app/kidplayer/di
    (e.g. `rpi-music-2`), user `pi`, Wi-Fi and SSH.
 2. Add the unit to `ansible/inventory.ini` (copy `inventory.example.ini`) and deploy:
    ```
-   cd ansible && ansible-playbook deploy.yml --limit kid2
+   cd ansible && ansible-playbook deploy.yml -K --limit kid2
    ```
    The first run reboots the Pi to apply the boot config and creates `/etc/kidplayer/env`.
 3. On the Pi, fill in `/etc/kidplayer/env` (`DEVICE_NAME`, the kid's `SOLOIST_API_KEY`)
@@ -177,8 +177,8 @@ and run `scripts/install.sh`.
 ```
 git pull                      # or check out a release tag
 cd ansible
-ansible-playbook deploy.yml --limit kid1   # try it on one unit
-ansible-playbook deploy.yml                # then both
+ansible-playbook deploy.yml -K --limit kid1   # try it on one unit
+ansible-playbook deploy.yml -K                # then both (-K: the Pi sudo password)
 ```
 
 Every deploy also refreshes Soloist, so builds never reach their expiry. If a unit
